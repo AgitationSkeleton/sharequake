@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ShareQuake engine test</title>
+<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } canvas { width: 100%; height: 100%; display: block; }
+#status { position: fixed; left: 8px; bottom: 6px; color: #c8a060; font: 12px monospace; }</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="1"></canvas>
+<div id="status"></div>
+<script type="module">
+// Dev page: the engine with one content set from the local data folder (tools/devserver.py).
+//   ?set=sw | lq | lqraw | qtest | qtestraw | tf   (lq/qtest/tf: the shareware overlay on; *raw: off)
+//   (tf: LibreQuake + overlay as id1, TF 2.8's fortress pak, TF 2.9 QW progs; add -game fortress)
+//   &args=+map%20e1m1                          (engine command line, space-separated)
+//   &skins=tron&skinmode=asmade|pcx           (TRON skins: as made (truecolour + glow) or the raw PCX)
+//   &f=<game path>|<url>                       (any file, repeatable: e.g. f=id1/pak0.pak|/build/site/content/lq/base.pak)
+//   &maps=lqdm1,lqdm2                          (loose LibreQuake DM maps: id1/maps/<name>.bsp, + .lit)
+import { overlayPak } from '../src/content/pak.js';
+import { zipEntries, zipRead } from '../src/content/zip.js';
+import { skinAsMade } from '../src/content/skins.js';
+
+const q = new URLSearchParams(location.search);
+const set = q.get('set') || 'sw';
+const args = (q.get('args') || '').split(' ').filter(Boolean);
+const D = '/data/q1/';
+const get = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.arrayBuffer(); });
+const sw = () => get(D + 'shareware/ID1/PAK0.PAK');
+
+const files = {};
+if (set === 'sw') {
+  files['id1/pak0.pak'] = sw();
+} else if (set === 'tf') {
+  files['id1/pak0.pak'] = get(D + 'librequake/full/id1/pak0.pak');
+  files['id1/pak1.pak'] = get(D + 'librequake/full/id1/pak1.pak');
+  files['id1/pak2.pak'] = sw().then((b) => overlayPak(b));
+  files['fortress/pak0.pak'] = get(D + 'team%20fortress/FORTRESS/PAK0.PAK');
+  files['fortress/qwprogs.dat'] = get(D + 'team%20fortress/qwprogs.dat');
+  for (const m of (q.get('tfmaps') || '2fort5r').split(',')) files[`fortress/maps/${m}.bsp`] = get(`/data/q1_maps/fortress/${m}.bsp`);
+} else if (set.startsWith('lq')) {
+  files['id1/pak0.pak'] = get(D + 'librequake/full/id1/pak0.pak');
+  files['id1/pak1.pak'] = get(D + 'librequake/full/id1/pak1.pak');
+  if (set === 'lq') files['id1/pak2.pak'] = sw().then((b) => overlayPak(b));
+} else if (set.startsWith('qtest')) {
+  files['id1/pak0.pak'] = get(D + 'qtest/ID1.PAK');
+  // QTest: sounds and graphics only until the model check exists
+  if (set === 'qtest') files['id1/pak1.pak'] = sw().then((b) => overlayPak(b, (n) => !n.startsWith('progs/')));
+}
+
+for (const spec of q.getAll('f')) {
+  const [path, url] = spec.split('|');
+  files[path] = get(url);
+}
+const LIT = new Set(['lqdm2', 'lqdm3', 'lqdm4', 'lqdm5', 'lqdm6', 'lqdm7', 'lqdm8', 'lqdm10']);   // (coloured light files)
+for (const m of (q.get('maps') || '').split(',').filter(Boolean)) {
+  files[`id1/maps/${m}.bsp`] = get(D + `librequake/full/id1/maps/${m}.bsp`);
+  if (LIT.has(m)) files[`id1/maps/${m}.lit`] = get(D + `librequake/full/id1/maps/${m}.lit`);
+}
+
+if (q.get('skins') === 'tron') {
+  const zip = get('/data/q1_skins/tron_skins_for_quake.zip');
+  const names = ['ares', 'clu', 'grnprogram', 'program', 'purpletron', 'rinzler', 'tron'];
+  const one = async (n) => { const b = await zip; return zipRead(b, zipEntries(b).get(`skins/${n}.pcx`)); };
+  for (const n of names) {
+    if (q.get('skinmode') === 'pcx') {
+      files[`id1/skins/${n}.pcx`] = one(n).then((u) => u.slice().buffer);
+    } else {
+      const made = one(n).then((u) => skinAsMade(u, null));
+      files[`id1/skins/${n}.tga`] = made.then((m) => m.base.buffer);
+      files[`id1/skins/${n}_luma.tga`] = made.then((m) => m.luma.buffer);
+    }
+  }
+}
+
+window.Module = {
+  canvas: document.getElementById('canvas'),
+  files,
+  arguments: args,
+  print: (t) => console.log(t),
+  printErr: (t) => console.warn(t),
+  setStatus: (t) => { document.getElementById('status').textContent = t; },
+};
+const s = document.createElement('script');
+s.src = '../dist/engine/ftewebgl.js';
+document.body.appendChild(s);
+</script>
+</body>
+</html>

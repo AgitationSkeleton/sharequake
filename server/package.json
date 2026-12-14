@@ -1,0 +1,12 @@
+{
+  "name": "sharequake-server",
+  "private": true,
+  "description": "ShareQuake's server: the online game's master server, rooms (lobby, FTE's WebRTC broker, the game's packet relay) and a content pass-through (a Cloudflare Worker).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node test/run.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

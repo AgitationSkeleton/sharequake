@@ -1,0 +1,8 @@
+{
+  "appId": "xyz.viosarcade.sharequake",
+  "appName": "ShareQuake",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#000000"
+  }
+}

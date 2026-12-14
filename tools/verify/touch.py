@@ -1,0 +1,256 @@
+"""Touch controls test (headless phone, touches simulated through CDP, never on real hardware).
+
+    "C:/Program Files/Python313/python.exe" tools/verify/touch.py [--shots DIR] [--gpu] [--scheme 3]
+
+A deathmatch on lqdm2 on a landscape phone: the controls show; a drag on the right turns the view;
+the move stick moves the player; Fire fires (the weapon's ammo goes down); the Menu button opens
+the pause menu, and no button is left held under it. Every slider on the Touch Controls screen
+sets only its own value (Tilt move speed and Tilt turn speed used to zero each other).
+--scheme 3 (Modern): the floating stick moves the player, a resting finger does not turn, the turn
+follows the finger 1:1 (no acceleration), dragging Fire turns and fires, Jump holds and lets go,
+Next weapon sends impulse 10, swiping up looks up.
+"""
+import argparse, os, sys, threading, time
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, '..'))
+from browser import launch  # noqa: E402
+from boot import shot  # noqa: E402
+from shell import wait  # noqa: E402
+import devserver  # noqa: E402
+
+PORT = int(os.environ.get('SHAREQUAKE_TEST_PORT', '8805'))
+W, H = 844, 390
+VIEW = (0.15, 0.15, 0.85, 0.75)          # the 3D view, clear of the controls and the HUD
+AMMO = (0.59, 0.94, 0.66, 1.0)           # the status bar's ammo count (its right end, on a phone's narrow bar)
+
+
+def diff(a, b, box=None):
+    """Mean pixel change; box in fractions of the picture (x0, y0, x1, y1)."""
+    from PIL import Image, ImageChops, ImageStat
+    ia, ib = Image.open(a).convert('L'), Image.open(b).convert('L')
+    if box:
+        w, h = ia.size
+        px = (int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h))
+        ia, ib = ia.crop(px), ib.crop(px)
+    return ImageStat.Stat(ImageChops.difference(ia, ib)).mean[0]
+
+
+def modern(page, touch, huds, check, shots, hold):
+    """--scheme 3: the Modern layout's own checks."""
+    check('Modern layout: floating stick, Fire, Jump, Next weapon', all(k in huds for k in ('moveStick', 'fire', 'jump', 'next', 'menu', 'map')),
+          ', '.join(sorted(huds)))
+    angle = lambda axis: page.evaluate(f'__shell.engine.mod._sharequake_view_angle({axis})')
+
+    def turned(y0, y1):
+        d = (y1 - y0) % 360
+        return d - 360 if d > 180 else d
+
+    def swipe(tid, x0, y0, dx, dy, rest=0):
+        touch('touchStart', [(tid, (x0, y0))])
+        page.wait_for_timeout(80)
+        for k in range(1, 9):
+            touch('touchMove', [(tid, (x0 + dx * k / 8, y0 + dy * k / 8))])
+            page.wait_for_timeout(25)
+        page.wait_for_timeout(150 + rest)
+        touch('touchEnd', [])
+        page.wait_for_timeout(250)
+
+    # move: a thumb anywhere on the left half, pushed up: the stick appears under it
+    s0 = os.path.join(shots, 'm0.png'); shot(page, s0)
+    hold(2, W * 0.2, H * 0.55, 0, -50, 1200)
+    s1 = os.path.join(shots, 'm1.png'); shot(page, s1)
+    check('Modern: the floating stick moves the player', diff(s0, s1, VIEW) > 6, f'{diff(s0, s1, VIEW):.1f}')
+
+    # swipe look is direct: a finger resting after a swipe turns nothing more (no ramp)
+    lx, ly = W * 0.62, H * 0.4
+    touch('touchStart', [(1, (lx, ly))])
+    page.wait_for_timeout(80)
+    for k in range(1, 9):
+        touch('touchMove', [(1, (lx + 60 * k / 8, ly))])
+        page.wait_for_timeout(25)
+    page.wait_for_timeout(300)
+    a0 = angle(1)
+    page.wait_for_timeout(600)
+    a1 = angle(1)
+    touch('touchEnd', [])
+    page.wait_for_timeout(250)
+    check('Modern: a resting finger does not turn', abs(turned(a0, a1)) < 0.01, f'{a0:.2f} -> {a1:.2f}')
+
+    # the same swipe twice as far turns twice as much (no acceleration), right to the right;
+    # a swipe across the whole width is SWIPE_DEGREES (180) at Look speed 5
+    def swipe_turn(dist):
+        b0 = angle(1)
+        swipe(1, lx - 60, ly, dist, 0)
+        return -turned(b0, angle(1))          # (Quake's yaw grows to the left)
+    t1, t2 = swipe_turn(40), swipe_turn(80)
+    want = 40 * 180 / W
+    check('Modern: turning follows the finger 1:1', 0.8 * want < t1 < 1.2 * want and 1.8 < t2 / t1 < 2.2,
+          f'{t1:.2f} then {t2:.2f} degrees (want {want:.2f} then {2 * want:.2f})')
+
+    # fire looks while dragged, and fires (the ammo count changes)
+    f = huds['fire']
+    h0 = os.path.join(shots, 'm2.png'); shot(page, h0)
+    b0 = angle(1)
+    touch('touchStart', [(3, (f['x'], f['y']))])
+    page.wait_for_timeout(300)
+    for k in range(1, 9):
+        touch('touchMove', [(3, (f['x'] - 90 * k / 8, f['y']))])
+        page.wait_for_timeout(40)
+    page.wait_for_timeout(500)
+    touch('touchEnd', [])
+    page.wait_for_timeout(500)
+    h1 = os.path.join(shots, 'm3.png'); shot(page, h1)
+    t = turned(b0, angle(1))
+    check('Modern: dragging Fire turns and fires', t > 0.8 * 90 * 180 / W and diff(h0, h1, AMMO) > 2,
+          f'{t:.1f} degrees, ammo {diff(h0, h1, AMMO):.1f}')
+
+    # next weapon: impulse 10
+    page.evaluate("""(() => { const e = __shell.touch.eng; window.__cmds = [];
+        const real = e.command; e.command = (t) => { window.__cmds.push(t); real(t); }; })()""")
+    n = huds['next']
+    touch('touchStart', [(4, (n['x'], n['y']))])
+    page.wait_for_timeout(150)
+    touch('touchEnd', [])
+    page.wait_for_timeout(300)
+    cmds = page.evaluate('window.__cmds')
+    check('Modern: Next weapon sends impulse 10', cmds == ['impulse 10'], cmds)
+    page.evaluate("__shell.engine.command('impulse 2')")      # (the shotgun again, for the Fire check after)
+
+    # swiping up looks up (mouse look is always on: Quake's pitch goes negative looking up)
+    p0 = angle(0)
+    swipe(1, lx, ly + 60, 0, -80)
+    p1 = angle(0)
+    check('Modern: swiping up looks up', p1 < p0 - 5, f'pitch {p0:.1f} -> {p1:.1f}')
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--shots', default=os.path.join(os.environ.get('TEMP', '.'), 'sharequake-touch'))
+    ap.add_argument('--gpu', action='store_true')
+    ap.add_argument('--scheme', type=int, default=1, choices=(1, 3))
+    a = ap.parse_args()
+    os.makedirs(a.shots, exist_ok=True)
+    web = devserver.serve(PORT)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    fails = []
+
+    def check(name, ok, info=''):
+        print(('PASS ' if ok else 'FAIL ') + name + (f'  ({info})' if info else ''))
+        if not ok:
+            fails.append(name)
+
+    with sync_playwright() as p:
+        b = launch(p, gpu=a.gpu)
+        ctx = b.new_context(viewport={'width': W, 'height': H}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        ctx.add_init_script(path=os.path.join(HERE, 'nolock.js'))
+        ctx.add_init_script("navigator.getGamepads = () => [];")      # (no real pad on the machine)
+        page = ctx.new_page()
+        log = []
+        page.on('console', lambda m: log.append(m.text))
+        cdp = ctx.new_cdp_session(page)
+        touch = lambda kind, pts: cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, (x, y) in pts]})
+        page.goto(f'http://127.0.0.1:{PORT}/index.html')
+        wait(page, lambda: page.evaluate('window.__shell && window.__shell.state === "title" && !!window.__shell.S'), 60)
+
+        # Options > Controls > Touch controls: moving any slider leaves every other one alone
+        bad = page.evaluate("""(async () => {
+            const s = await import('/src/shell/settings.js');
+            const keep = Object.fromEntries(['touchMoveSize', 'touchTurnSize', 'tiltMove', 'tiltTurn', 'touchOpacity', 'touchLook'].map((k) => [k, s.settings[k]]));
+            s.update({ touchScheme: %d, tiltMove: 4, tiltTurn: 6 });
+            const m = __shell.menu;
+            m.push(__shell.S.touch());
+            const sliders = () => m.items.filter((i) => i.type === 'slider');
+            const vals = () => Object.fromEntries(sliders().map((i) => [i.label, i.get()]));
+            const bad = [];
+            for (const it of sliders()) {
+              if (it.disabled) continue;
+              const before = vals();
+              m.adjust(it, it.get() < it.max ? 1 : -1);
+              const after = vals();
+              if (after[it.label] === before[it.label]) bad.push(it.label + ' did not move');
+              for (const k of Object.keys(before)) if (k !== it.label && after[k] !== before[k]) bad.push(it.label + ' changed ' + k);
+            }
+            m.pop();
+            s.update(keep);
+            return bad;
+        })()""" % a.scheme)
+        check('touch sliders: each sets only its own value', not bad, ', '.join(bad))
+        page.evaluate(f"import('/src/shell/settings.js').then((m) => m.update({{ touchScheme: {a.scheme}, touchLayout: null }}))")
+        page.evaluate("""import('/src/shell/main.js').then(m => m.startGame({ game: 'dm', maps: ['lqdm2'],
+            args: ['+set','deathmatch','1','+set','qw_bot_nav_autogen','0','+map','lqdm2'] }))""")
+        wait(page, lambda: any('joined the server' in l for l in log), 60)
+        page.wait_for_timeout(2500)
+        check('touch controls on during the game', page.evaluate('document.body.classList.contains("touch-active")'))
+        s0 = os.path.join(a.shots, 't0.png'); shot(page, s0)
+
+        huds = page.evaluate('''(() => { const h = window.__shell.touch.huds, out = {};
+            for (const [k, v] of Object.entries(h)) out[k] = { x: v.x + v.w / 2, y: v.y + v.h / 2, w: v.w };
+            return out; })()''')
+        def hold(tid, x0, y0, dx, dy, ms):
+            touch('touchStart', [(tid, (x0, y0))])
+            for k in range(1, 8):
+                touch('touchMove', [(tid, (x0 + dx * k / 7, y0 + dy * k / 7))])
+                page.wait_for_timeout(30)
+            page.wait_for_timeout(ms)
+            touch('touchEnd', [])
+            page.wait_for_timeout(400)
+
+        if a.scheme == 3:
+            modern(page, touch, huds, check, a.shots, hold)
+        else:
+            check('dual thumbpad by default, with a Jump button', all(k in huds for k in ('forwardStick', 'turnStick', 'fire', 'jump', 'menu', 'map')),
+                  ', '.join(sorted(huds)))
+
+            # look: the turn thumbpad (right), held off centre to the right
+            t = huds['turnStick']
+            hold(1, t['x'], t['y'], t['w'] * 0.4, 0, 700)
+            s1 = os.path.join(a.shots, 't1.png'); shot(page, s1)
+            check('the turn thumbpad turns the view', diff(s0, s1, VIEW) > 8, f'{diff(s0, s1, VIEW):.1f}')
+
+            # move: the move thumbpad (left), held forward
+            m = huds['forwardStick']
+            hold(2, m['x'], m['y'], 0, -m['w'] * 0.4, 1200)
+            s2 = os.path.join(a.shots, 't2.png'); shot(page, s2)
+            check('the move thumbpad moves the player', diff(s1, s2, VIEW) > 6, f'{diff(s1, s2, VIEW):.1f}')
+
+        # fire: tap Fire three times, the ammo count on the HUD changes
+        f = huds['fire']
+        hud0 = os.path.join(a.shots, 't3.png'); shot(page, hud0)
+        for _ in range(3):
+            touch('touchStart', [(3, (f['x'], f['y']))])
+            page.wait_for_timeout(150)
+            touch('touchEnd', [])
+            page.wait_for_timeout(500)
+        hud1 = os.path.join(a.shots, 't4.png'); shot(page, hud1)
+        check('Fire fires (the ammo count on the HUD changes)', diff(hud0, hud1, AMMO) > 2, f'{diff(hud0, hud1, AMMO):.1f}')
+
+        # jump: held, the pad's jump button is down; let go, up
+        j = huds['jump']
+        touch('touchStart', [(5, (j['x'], j['y']))])
+        page.wait_for_timeout(200)
+        down = page.evaluate('navigator.getGamepads().filter(Boolean).some(p => p.id.includes("touch") && p.buttons[0].pressed)')
+        touch('touchEnd', [])
+        page.wait_for_timeout(200)
+        up = page.evaluate('navigator.getGamepads().filter(Boolean).some(p => p.id.includes("touch") && p.buttons[0].pressed)')
+        check('Jump is held while touched', down and not up)
+
+        # menu: the menu button opens the pause menu; nothing is held under it
+        M = huds['menu']
+        touch('touchStart', [(4, (M['x'], M['y']))])
+        page.wait_for_timeout(100)
+        touch('touchEnd', [])
+        page.wait_for_timeout(500)
+        labels = page.evaluate('[...document.querySelectorAll("#menu .item .ltext")].map(e => e.dataset.text)')
+        check('the Menu button opens the pause menu', 'Resume' in labels, ', '.join(labels))
+        held = page.evaluate('navigator.getGamepads().filter(Boolean).flatMap(p => p.buttons.filter(b => b.pressed)).length')
+        check('nothing held under the menu', held == 0, f'{held} buttons')
+        b.close()
+    print('ALL PASS' if not fails else f'{len(fails)} FAILED')
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    main()

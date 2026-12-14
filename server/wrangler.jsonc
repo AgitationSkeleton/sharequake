@@ -1,0 +1,38 @@
+// ShareQuake's server (a Cloudflare Worker): the online game's master server (the Lobby Durable
+// Object, one for everyone), its rooms (a Room Durable Object each: the lobby, FTE's WebRTC
+// broker and the game's packet relay), and the pass-through for content that may not be rehosted.
+// See README.md. Not deployed until the owner says so.
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "sharequake-server",
+	"main": "src/index.js",
+	"compatibility_date": "2026-09-01",
+	"observability": {
+		"enabled": true
+	},
+	"durable_objects": {
+		"bindings": [
+			{ "name": "LOBBY", "class_name": "Lobby" },
+			{ "name": "ROOM", "class_name": "Room" },
+			{ "name": "SCORES", "class_name": "Scores" }
+		]
+	},
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["Lobby", "Room"] },
+		{ "tag": "v2", "new_sqlite_classes": ["Scores"] }
+	],
+	"vars": {
+		// Pages that may use the server: the site, the desktop client (app://game), the Android
+		// app (https://localhost), and local tests (a trailing :* allows any port).
+		"ALLOWED_ORIGINS": "https://quake.viosarcade.xyz,https://agitationskeleton.github.io,app://game,https://localhost,http://localhost:*,http://127.0.0.1:*",
+		// the website's domain, served from the repository's GitHub Pages site (site.js)
+		"SITE_HOST": "quake.viosarcade.xyz",
+		"SITE_ORIGIN": "https://agitationskeleton.github.io/sharequake"
+	},
+	// sharequakeserver.viosarcade.xyz (asked for by the owner, 2026-12-11); workers.dev stays on as well.
+	"routes": [
+		{ "pattern": "sharequakeserver.viosarcade.xyz", "custom_domain": true },
+		{ "pattern": "quake.viosarcade.xyz", "custom_domain": true }
+	],
+	"workers_dev": true
+}

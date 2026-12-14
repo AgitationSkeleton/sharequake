@@ -1,0 +1,58 @@
+// The crosshair styles' pictures for Options > Video (menu.js item icons): FTE's built-in crosshairs
+// (engine/engine/client/r_2d.c crosshair_pixels: 8x8, one byte a row, bit 0 the left pixel), drawn in
+// the chosen colour. Style 1 is the + of the game's font (CONCHARS), as the engine draws it.
+
+import { CROSSHAIR_COLOURS } from './settings.js';
+import { snapScale } from './theme.js';
+
+const PIXELS = {
+  2: [0x08, 0x00, 0x08, 0x55, 0x08, 0x00, 0x08, 0x00],
+  3: [0x00, 0x08, 0x08, 0x36, 0x08, 0x08, 0x00, 0x00],
+  4: [0x00, 0x22, 0x14, 0x00, 0x14, 0x22, 0x00, 0x00],
+  5: [0x41, 0x00, 0x14, 0x00, 0x14, 0x00, 0x41, 0x00],
+  6: [0x00, 0x14, 0x22, 0x00, 0x22, 0x14, 0x00, 0x00],
+  7: [0x00, 0x08, 0x14, 0x22, 0x14, 0x08, 0x00, 0x00],
+  8: [0x00, 0x08, 0x00, 0x22, 0x00, 0x08, 0x00, 0x00],
+  9: [0x00, 0x00, 0x08, 0x00, 0x22, 0x00, 0x00, 0x00],
+  10: [0x08, 0x2a, 0x00, 0x63, 0x00, 0x2a, 0x08, 0x00],
+  11: [0x49, 0x2a, 0x00, 0x63, 0x00, 0x2a, 0x49, 0x00],
+  12: [0x00, 0x00, 0x00, 0x77, 0x00, 0x00, 0x00, 0x00],
+  13: [0x08, 0x08, 0x08, 0x00, 0x08, 0x08, 0x08, 0x00],
+  14: [0x08, 0x08, 0x08, 0x77, 0x08, 0x08, 0x08, 0x00],
+  15: [0x00, 0x00, 0x00, 0x70, 0x08, 0x08, 0x08, 0x00],
+  16: [0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00],
+  17: [0x00, 0x00, 0x00, 0x38, 0x48, 0x08, 0x10, 0x00],
+  18: [0x00, 0x00, 0x00, 0x6b, 0x41, 0x63, 0x3e, 0x08],
+  19: [0x08, 0x08, 0x08, 0x00, 0x14, 0x22, 0x41, 0x00],
+  20: [0x00, 0x08, 0x08, 0x3e, 0x08, 0x08, 0x00, 0x00],
+};
+
+/** A canvas h menu pixels high at the menu's scale S: the style's crosshair on black, in its colour. */
+export function crosshairIcon(theme, style, colour, { h = 12, S = 1 } = {}) {
+  const dpr = window.devicePixelRatio || 1;
+  const unit = Math.max(1, Math.round(snapScale(S) * dpr));
+  const H = h * unit;
+  const el = document.createElement('canvas');
+  el.width = H; el.height = H;
+  el.className = 'crosshairpic';
+  el.dataset.style = style;
+  el.style.width = el.style.height = H / dpr + 'px';
+  const g = el.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, H, H);
+  const rgb = (CROSSHAIR_COLOURS.find(([id]) => id === colour) || CROSSHAIR_COLOURS[0])[2].split(' ');
+  if (colour === 'black') { g.fillStyle = '#555'; g.fillRect(unit, unit, H - 2 * unit, H - 2 * unit); }   // (black on grey)
+  const rows = PIXELS[style];
+  if (rows) {
+    const px = Math.max(1, Math.floor(H / 10)), o = Math.floor((H - 8 * px) / 2);
+    g.fillStyle = `rgb(${rgb.join(',')})`;
+    rows.forEach((bits, y) => { for (let x = 0; x < 8; x++) if (bits & (1 << x)) g.fillRect(o + x * px, o + y * px, px, px); });
+  } else if (theme) {
+    // the font's +: CONCHARS' character, multiplied by the colour
+    const c = theme.smallText('+', { color: '#' + rgb.map((n) => (+n).toString(16).padStart(2, '0')).join('') });
+    g.imageSmoothingEnabled = false;
+    const k = Math.max(1, Math.floor(H / 10)), w = c.width * k, hh = c.height * k;
+    g.drawImage(c, Math.floor((H - w) / 2), Math.floor((H - hh) / 2), w, hh);
+  }
+  return el;
+}

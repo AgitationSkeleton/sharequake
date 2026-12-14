@@ -1,0 +1,683 @@
+// The shell's screens (menu.js items). Simple, like Quakespasm's menus: a few clear choices, the
+// rest fixed in sharequake.cfg (src/engine/config.js).
+
+import { settings, ACTIONS, TF_ACTIONS, QUAKE_ONLY, PAD_ACTIONS, COLOURS, CROSSHAIR_STYLES, CROSSHAIR_COLOURS, bindingsOf } from './settings.js';
+import { crosshairIcon } from './crosshair.js';
+import { listSaves, getSave, putSave, SLOTS } from '../storage/saves.js';
+import { Session, makeRoom, listRooms, brokerUrl } from '../online/session.js';
+import { scoresScreen } from './screens-scores.js';
+import { crtItems } from './crt.js';
+import { skinIcon } from './skinpic.js';
+import { creditsScreens } from './screens-credits.js';
+import { lqAllEntries, missing, fetchAll, mapKnown } from '../content/loader.js';
+
+const SKILLS = [[0, 'Easy'], [1, 'Normal'], [2, 'Hard'], [3, 'Nightmare']];
+const BOT_SKILL = [[0.25, 'Easy'], [0.5, 'Normal'], [0.75, 'Hard'], [1, 'Nightmare']];
+
+/** LibreQuake's single-player episodes, from the maps content/index.json lists. */
+function lqEpisodes(index) {
+  const eps = new Map();
+  for (const m of Object.keys(index.librequake.maps)) {
+    const r = /^lq_e(\d)m(\d+)$/.exec(m);
+    if (r) eps.set(+r[1], [...(eps.get(+r[1]) || []), m]);
+  }
+  const names = { 0: 'Episode 0', 1: 'Episode 1', 2: 'Episode 2', 3: 'Episode 3', 4: 'Episode 4' };
+  return [...eps.entries()].sort((a, b) => a[0] - b[0])
+    .map(([n, maps]) => ({ n, name: names[n] || `Episode ${n}`, maps: maps.sort((a, b) => +a.split('m').pop() - +b.split('m').pop()) }));
+}
+
+export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }) {
+  const S = {};
+  const index = app.index;
+  const go = (screen) => app.menu.push(screen);
+
+  // ---- main: ShareDoom's ----
+  S.main = () => ({
+    logo: true,
+    noBack: true,
+    items: [
+      { type: 'action', label: 'Singleplayer', run: () => go(S.single()) },
+      { type: 'action', label: 'Multiplayer', run: () => go(S.multiplayer()) },
+      { type: 'action', label: 'Screensaver', run: () => app.startSaver() },
+      { type: 'action', label: 'High Scores', run: () => go(scoresScreen(app)) },
+      { type: 'action', label: 'Options', run: () => go(S.options()) },
+      { type: 'action', label: 'Credits', run: () => go(S.credits()) },
+    ],
+  });
+
+  // ---- singleplayer: as ShareDoom's: the games (game, episode, skill), the deathmatch games
+  // (skirmish against bots), then the curated maps and Load Game ----
+  const sp = { skill: settings.lastGame?.skill ?? 1 };
+  // Every game's episodes (map sets), for Singleplayer, skirmish and splitscreen alike. src 'sw':
+  // the maps come out of the shareware's pak (content/loader.js).
+  const SW_E1 = Array.from({ length: 8 }, (_, i) => `e1m${i + 1}`);
+  const lqSorted = (re) => Object.keys(index.librequake.maps).filter((m) => re.test(m)).sort((a, b) => +a.replace(/\D+/g, '') - +b.replace(/\D+/g, ''));
+  const CATALOG = () => {
+    const lqSp = lqEpisodes(index);
+    return {
+      shareware: { title: 'Quake Shareware', eps: [
+        { id: 'start', name: 'Introduction', src: 'sw', intro: true, maps: ['start'] },
+        { id: 'e1', name: 'Dimension of the Doomed', src: 'sw', maps: SW_E1 },
+      ] },
+      librequake: { title: 'LibreQuake', eps: [
+        { id: 'start', name: 'Introduction', intro: true, maps: ['start'] },
+        ...lqSp.map((e) => ({ id: `e${e.n}`, name: e.name, maps: e.maps })),
+        { id: 'dm', name: 'Deathmatch', dm: true, maps: lqSorted(/^lqdm\d+$/) },
+      ] },
+      curated: { title: 'Curated maps', eps: [{ id: 'dm', name: 'Deathmatch', dm: true, maps: index.maps.filter((m) => m.set === 'dm').map((m) => m.map) }] },
+      tf: { title: 'Team Fortress', eps: [{ id: 'tf', name: 'Team Fortress', maps: index.maps.filter((m) => m.set === 'tf').map((m) => m.map) }] },
+    };
+  };
+  // single player: maps in play order (the first now, the rest as the game reaches them: main.js);
+  // an episode ends back in the hub, the introduction (the hub itself) leads anywhere
+  const GAMES = () => {
+    const cat = CATALOG();
+    return ['shareware', 'librequake'].map((id) => ({
+      id, title: cat[id].title,
+      episodes: cat[id].eps.filter((e) => !e.dm).map((e) => ({
+        ...e, first: e.maps[0],
+        maps: id === 'shareware' ? [] : e.intro ? ['start'] : [...e.maps, 'start'].filter((m) => index.librequake.maps[m]),
+      })),
+    }));
+  };
+  S.single = () => ({
+    titlePic: 'ttl_sgl',
+    title: 'Singleplayer',
+    items: () => [
+      ...GAMES().map((g) => ({
+        type: 'action', label: g.title,
+        run: () => (g.episodes.length > 1 ? go(S.episodes(g)) : go(S.skill(g, g.episodes[0]))),
+      })),
+      { type: 'gap' },
+      { type: 'action', label: 'Deathmatch', value: 'Bots', run: () => go(S.skirmish('dm')) },
+      { type: 'action', label: 'Team Fortress', value: 'Bots', run: () => go(S.skirmish('tf')) },
+      { type: 'gap' },
+      { type: 'action', label: 'Maps', run: () => go(S.maps()) },
+      { type: 'action', label: 'Load Game', run: () => openSaves('load') },
+    ],
+  });
+  S.episodes = (g) => {
+    // LibreQuake's maps download as they are reached; "Download all" fetches them now (offline play)
+    const dl = g.id === 'librequake' ? downloadAll() : null;
+    return {
+      title: 'Which Episode?',
+      // (the introduction is where Quake chooses the skill: its halls)
+      items: () => [
+        ...g.episodes.map((ep) => ({ type: 'action', label: ep.name,
+          run: () => (ep.intro ? startSP({ game: g.id, maps: ep.maps }, ep.first) : go(S.skill(g, ep))) })),
+        ...(dl ? [{ type: 'gap' }, dl.item()] : []),
+      ],
+    };
+  };
+  // the cache check runs once per visit; the item shows what is left, then "Done"
+  function downloadAll() {
+    const all = lqAllEntries(index);
+    const st = { left: null, busy: false };
+    const mb = (es) => `${Math.ceil(es.reduce((n, e) => n + (e.size || 0), 0) / 1048576)} MB`;
+    missing(all).then((l) => { st.left = l; app.menu.render(); }).catch(() => {});
+    return {
+      item: () => ({
+        type: 'action', label: 'Download all',
+        value: st.busy ? 'Downloading' : st.left == null ? '' : st.left.length ? mb(st.left) : 'Done',
+        disabled: st.busy || (st.left != null && !st.left.length),
+        run: async () => {
+          if (st.busy) return;
+          st.busy = true; app.menu.render(); app.showLoading?.(true);
+          try { await fetchAll(st.left ?? all); } catch (e) { console.warn(e); }
+          st.busy = false; app.showLoading?.(false);
+          st.left = await missing(all).catch(() => st.left);
+          app.menu.render();
+        },
+      }),
+    };
+  }
+  S.skill = (g, ep) => ({
+    title: 'Choose Skill Level',
+    big: true,
+    items: SKILLS.map(([v, label]) => ({ type: 'action', label, run: () => { sp.skill = v; startSP({ game: g.id, maps: ep.maps }, ep.first); } })),
+    selectIndex: sp.skill,
+  });
+  function startSP(spec, map) {
+    update({ lastGame: { game: spec.game, map, skill: sp.skill } });
+    return startGame({ ...spec, args: ['+set', 'deathmatch', '0', '+set', 'coop', '0', '+skill', String(sp.skill), '+map', map] });
+  }
+
+  // ---- the curated maps (ShareDoom's curated WADs): episodes and maps from their original
+  // sources, each with its author ----
+  const known = (author) => !!author && author.toLowerCase() !== 'unknown';
+  const byAuthor = (title, author) => (known(author) ? `${title}  by ${author}` : `${title}  (author unknown)`);
+  // the list's short form (the Credits page has them in full): no nicknames, no notes, the first
+  const shortAuthor = (author) => (known(author) ? author.replace(/\s*\(.*$/, '').split(',')[0].replace(/\s*"[^"]*"/g, '').trim() : '');
+  const mapItem = (m, run) => ({ type: 'action', label: m.title, value: shortAuthor(m.author), run });
+  S.maps = () => ({
+    title: 'Maps',
+    items: () => [
+      ...(index.packages.prodigy_se ? [
+        { type: 'heading', label: 'Episodes', left: true },
+        { type: 'action', label: 'Prodigy SE', value: 'Dario Casali',
+          run: () => go(S.skill({ id: 'prodigy' }, { first: 'start', maps: [] })) },
+      ] : []),
+      { type: 'heading', label: 'Deathmatch', left: true },
+      ...index.maps.filter((m) => m.set === 'dm').map((m) => mapItem(m, () => { Object.assign(sk.dm, { game: 'curated', ep: 'dm', map: m.map }); go(S.skirmish('dm')); })),
+      { type: 'heading', label: 'Team Fortress', left: true },
+      ...index.maps.filter((m) => m.set === 'tf').map((m) => mapItem(m, () => { Object.assign(sk.tf, { game: 'tf', ep: 'tf', map: m.map }); go(S.skirmish('tf')); })),
+    ],
+  });
+
+  // ---- skirmish (and splitscreen versus): a game, its episode and a map, against bots ----
+  const saved = settings.skirmish || {};
+  const sk = {
+    bots: 3, botSkill: 0.5, fraglimit: 25, scorelimit: 0, timelimit: 10, autohop: false, weaponsStay: true,
+    ...saved,
+    dm: { game: 'shareware', ep: 'e1', map: 'e1m2', mode: 'dm', ...(saved.dm || {}) },
+    tf: { game: 'tf', ep: 'tf', map: '2fort5r', play: 'tf', ...(saved.tf || {}) },
+  };
+  const mapTitle = (m) => { const c = index.maps.find((x) => x.map === m); return c && c.title !== m ? `${m}  ${c.title}` : m; };
+  const LIMITS = [[0, 'None'], [10, '10'], [25, '25'], [50, '50'], [100, '100']];
+  const SKIRMISH_GAMES = { dm: ['shareware', 'librequake', 'curated'], tf: ['tf', 'shareware', 'librequake', 'curated'] };
+  /** The skirmish's game, episode and map, made valid (a saved one may name something gone). */
+  function skPick(kind) {
+    const c = sk[kind], cat = CATALOG(), games = SKIRMISH_GAMES[kind];
+    if (!games.includes(c.game)) c.game = games[0];
+    const g = cat[c.game];
+    const ep = g.eps.find((e) => e.id === c.ep) || g.eps[0];
+    c.ep = ep.id;
+    if (!ep.maps.includes(c.map)) c.map = ep.maps[0];
+    return { c, cat, games, g, ep };
+  }
+  function skirmishItems(kind, seats) {
+    const { c, cat, games, g, ep } = skPick(kind);
+    const r = () => app.menu.render();
+    const coop = kind === 'tf' && c.game !== 'tf' && c.play === 'coop';
+    return [
+      { type: 'dropdown', label: 'Game', options: games.map((id) => [id, cat[id].title]), get: () => c.game,
+        set: (v) => { c.game = v; c.ep = cat[v].eps[0].id; c.map = cat[v].eps[0].maps[0]; r(); } },
+      ...(g.eps.length > 1 ? [{ type: 'dropdown', label: 'Episode', options: g.eps.map((e) => [e.id, e.name]), get: () => c.ep,
+        set: (v) => { c.ep = v; c.map = g.eps.find((e) => e.id === v).maps[0]; r(); } }] : []),
+      { type: 'dropdown', label: 'Map', options: ep.maps.map((m) => [m, mapTitle(m)]), get: () => c.map, set: (v) => { c.map = v; } },
+      ...(kind === 'dm' ? [{ type: 'choice', label: 'Mode', options: [['dm', 'Deathmatch'], ['team', 'Team deathmatch']], get: () => c.mode, set: (v) => { c.mode = v; } }] : []),
+      ...(kind === 'tf' && c.game !== 'tf' ? [{ type: 'choice', label: 'Play', options: [['tf', 'Team Fortress'], ['coop', 'Co-op']], get: () => c.play, set: (v) => { c.play = v; r(); } }] : []),
+      { type: 'slider', label: 'Bots', min: 0, max: 15, get: () => sk.bots, set: (v) => { sk.bots = v; } },
+      { type: 'choice', label: 'Bot skill', options: BOT_SKILL, get: () => sk.botSkill, set: (v) => { sk.botSkill = v; } },
+      ...(kind === 'dm' ? [{ type: 'choice', label: 'Frag limit', options: LIMITS, get: () => sk.fraglimit, set: (v) => { sk.fraglimit = v; } }] : []),
+      // (TF's own rule: the map ends when a player's score, frags plus capture points, reaches it)
+      ...(kind === 'tf' && !coop ? [{ type: 'choice', label: 'Score limit', options: LIMITS, get: () => sk.scorelimit, set: (v) => { sk.scorelimit = v; } }] : []),
+      ...(coop ? [] : [{ type: 'choice', label: 'Time limit', options: [[0, 'None'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min']], get: () => sk.timelimit, set: (v) => { sk.timelimit = v; } }]),
+      ...(kind === 'dm' ? [{ type: 'toggle', label: 'Weapons stay', get: () => !!sk.weaponsStay, set: (v) => { sk.weaponsStay = v; } }] : []),
+      { type: 'toggle', label: 'Autohop allowed', get: () => !!sk.autohop, set: (v) => { sk.autohop = v; } },
+      { type: 'gap' },
+      { type: 'action', label: 'Start', run: () => {
+        update({ skirmish: { ...sk } });
+        const why = seats > 1 && seatProblem(seats);
+        return why ? go({ title: 'Splitscreen', items: [P(why)] }) : startGame(skirmishSpec(kind, seats));
+      } },
+    ];
+  }
+  /** The skirmish's game: its episode's maps in rotation from the chosen one. */
+  function skirmishSpec(kind, seats = 1) {
+    const { c, ep } = skPick(kind);
+    return matchSpec({ tf: kind === 'tf', coop: kind === 'tf' && c.game !== 'tf' && c.play === 'coop', team: c.mode === 'team',
+      from: ep.src, map: c.map, pool: ep.maps, rules: kind === 'tf' ? { ...sk, fraglimit: sk.scorelimit } : sk, seats });
+  }
+  /** A deathmatch / team / TF game (skirmish, splitscreen, a room's host): the maps in rotation. */
+  function matchSpec({ tf, coop = false, team = false, from, map, pool, rules, seats = 1, extraArgs = [], after = [] }) {
+    const rotation = [map, ...pool.filter((m) => m !== map)];
+    const gamedir = tf ? 'fortress' : 'qw';
+    const args = [
+      ...(tf ? [] : ['+set', 'sv_progs', 'qwprogs']),     // (QuakeWorld game code: the bots', spectators, player ids)
+      // (deathmatch 3: weapons stay, everything respawns, as id's QuakeWorld rules and LibreQuake's; TF's own 3)
+      '+set', 'deathmatch', coop ? '0' : tf || rules.weaponsStay ? '3' : '1', '+set', 'coop', coop ? '1' : '0',
+      '+set', 'teamplay', tf ? '21' : team ? '2' : '0',
+      '+set', 'fraglimit', String(coop ? 0 : rules.fraglimit || 0), '+set', 'timelimit', String(coop ? 0 : rules.timelimit),
+      '+set', 'maxclients', '16',
+      '+set', 'qw_bot_quota', String(rules.bots), '+set', 'qw_bot_quota_mode', '0', '+set', 'qw_bot_skill', String(rules.botSkill),
+      '+set', 'qw_bot_mapcycle', '1', '+set', 'qw_bot_nav_autogen', '1',
+      // (holding jump jumps again on landing: FTE's pm_autobunny, QuakeWorld physics)
+      '+set', 'pm_autobunny', rules.autohop ? '1' : '0',
+      ...(seats > 1 ? ['+set', 'cl_splitscreen', String(seats - 1)] : []),
+      ...extraArgs,
+      '+map', map,
+      ...after,
+    ];
+    return {
+      game: tf ? 'tf' : 'dm', from, maps: rotation, args, seats: seatPlayers(seats),
+      teamGame: tf || team,             // (the game sets the colours: Options greys them, config.js leaves them)
+      extraFiles: { [`${gamedir}/mapcycle.txt`]: rotation.join('\n') + '\n' },
+    };
+  }
+
+  S.skirmish = (kind) => ({ title: kind === 'tf' ? 'Team Fortress' : 'Deathmatch', items: () => skirmishItems(kind, 1) });
+
+  // ---- splitscreen ----
+  const split = { players: 2, kind: 'dm', coop: 'shareware', coopEp: 'e1' };
+  // each seat's controller (settings.seats: 'kbm' or 'padN', N the browser's gamepad index; config.js
+  // gives the engine the mapping), as ShareDoom's splitscreen
+  const seatPlayers = (n) => Array.from({ length: n }, (_, i) => ({
+    name: i ? `${settings.playerName}-${i + 1}` : settings.playerName,
+    topColor: (settings.topColor + i * 4) % 14, bottomColor: (settings.bottomColor + i * 4) % 14, skin: settings.skin,
+    device: settings.seats[i],
+  }));
+  const connectedPads = () => [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter((p) => p && p.connected !== false);
+  const padLabel = (k) => `Gamepad ${k + 1}${connectedPads().some((p) => p.index === k) ? '' : ' (none)'}`;
+  const seatProblem = (n) => {
+    const d = settings.seats.slice(0, n);
+    return d.some((x, i) => d.indexOf(x) !== i) ? 'Two players have the same controller. Give every player their own.' : null;
+  };
+  // (a pad plugged in or out while the screen is up: its "(none)" comes and goes)
+  for (const ev of ['gamepadconnected', 'gamepaddisconnected']) {
+    window.addEventListener(ev, () => { if (app.menu.screen?.title === 'Splitscreen' && !app.menu.popup) app.menu.render(); });
+  }
+  S.split = () => ({
+    title: 'Splitscreen',
+    items: () => [
+      { type: 'choice', label: 'Players', options: [[2, '2'], [3, '3'], [4, '4']], get: () => split.players, set: (v) => { split.players = v; app.menu.render(); } },
+      ...Array.from({ length: split.players }, (_, i) => ({
+        type: 'choice', label: `Player ${i + 1}`, options: [['kbm', 'Keyboard + mouse'], ...[0, 1, 2, 3].map((k) => [`pad${k}`, padLabel(k)])],
+        get: () => settings.seats[i], set: (v) => { const d = [...settings.seats]; d[i] = v; update({ seats: d }); },
+      })),
+      { type: 'choice', label: 'Play', options: [['dm', 'Deathmatch'], ['tf', 'Team Fortress'], ['coop', 'Co-op']], get: () => split.kind, set: (v) => { split.kind = v; app.menu.render(); } },
+      { type: 'gap' },
+      ...(split.kind === 'coop' ? [
+        { type: 'choice', label: 'Game', options: COOP_GAMES(),
+          get: () => split.coop, set: (v) => { split.coop = v; split.coopEp = coopEps()[0]?.id; app.menu.render(); } },
+        ...(coopEps().length > 1 ? [{ type: 'dropdown', label: 'Episode', options: coopEps().map((e) => [e.id, e.name]),
+          get: () => (coopEps().some((e) => e.id === split.coopEp) ? split.coopEp : coopEps()[0].id), set: (v) => { split.coopEp = v; } }] : []),
+        { type: 'choice', label: 'Skill', options: SKILLS, get: () => sp.skill, set: (v) => { sp.skill = v; } },
+        { type: 'action', label: 'Start', run: () => { const why = seatProblem(split.players); return why ? go({ title: 'Splitscreen', items: [P(why)] }) : startCoop(split.players); } },
+      ] : skirmishItems(split.kind, split.players)),
+    ],
+  });
+  const COOP_GAMES = () => [['shareware', 'Quake'], ['librequake', 'LibreQuake'], ...(index.packages.prodigy_se ? [['prodigy', 'Prodigy SE']] : [])];
+  const coopEps = () => GAMES().find((g) => g.id === split.coop)?.episodes || [];
+  function startCoop(seats) {
+    const g = split.coop;
+    const eps = coopEps();
+    const ep = eps.find((e) => e.id === split.coopEp) || eps[0];
+    const maps = ep ? ep.maps : [];
+    const first = ep ? ep.first : 'start';
+    return startGame({
+      game: g, maps, seats: seatPlayers(seats),
+      args: ['+set', 'coop', '1', '+set', 'deathmatch', '0', '+set', 'cl_splitscreen', String(seats - 1), '+skill', String(sp.skill), '+map', first],
+    });
+  }
+
+  // ---- multiplayer: ShareDoom's (Host a game, Join by code, Find game, Splitscreen) ----
+  const ACCESS = [['public', 'Public'], ['password', 'Password'], ['invite', 'Invite only']];
+  const host = { name: `${settings.playerName}'s room`, access: 'public', password: '', status: '' };
+  const P = (text, color) => ({ type: 'para', text, center: true, ...(color ? { color } : {}) });
+  S.multiplayer = () => ({
+    title: 'Multiplayer',
+    items: [
+      { type: 'action', label: 'Host a game', run: () => { host.status = ''; go(S.host()); } },
+      { type: 'action', label: 'Join by code', run: () => { host.status = ''; go(S.join()); } },
+      { type: 'action', label: 'Find game', run: () => findGames() },
+      { type: 'action', label: 'Splitscreen', run: () => go(S.split()) },
+    ],
+  });
+  // A new room: its name and privacy; the game is chosen in the room.
+  S.host = () => ({
+    title: 'Host a Game',
+    items: () => [
+      { type: 'text', label: 'Room name', max: 24, get: () => host.name, set: (v) => { host.name = v.trim() || host.name; } },
+      { type: 'dropdown', label: 'Privacy', options: ACCESS, get: () => host.access, set: (v) => { host.access = v; app.menu.render(); } },
+      ...(host.access === 'password' ? [{ type: 'text', label: 'Password', max: 16, get: () => host.password, set: (v) => { host.password = v; } }] : []),
+      { type: 'gap' },
+      { type: 'action', label: 'Create room', run: () => hostRoom() },
+      P(host.status || 'You choose the game in the room.', host.status ? 'red' : 'gray'),
+    ],
+  });
+  S.join = () => {
+    const j = { code: '', password: '' };
+    return {
+      title: 'Join by Code',
+      items: () => [
+        { type: 'text', label: 'Room code', max: 6, get: () => j.code, set: (v) => { j.code = v.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 6); } },
+        { type: 'text', label: 'Password', max: 16, get: () => j.password, set: (v) => { j.password = v; } },
+        { type: 'action', label: 'Join', run: () => (j.code.length === 6 ? joinRoom(j.code, j.password) : (host.status = 'A room code has six letters.', app.menu.render())) },
+        { type: 'gap' },
+        P(host.status || 'Enter the six-letter code from the host.', host.status ? 'red' : 'gray'),
+      ],
+    };
+  };
+  async function hostRoom() {
+    try { joinRoom(await makeRoom({ name: host.name, access: host.access, password: host.password }), host.password); }
+    catch (e) { host.status = e.message; app.menu.render(); }
+  }
+  async function findGames() {
+    const rooms = await listRooms().catch(() => []);
+    go({
+      title: 'Find Game',
+      items: rooms.length ? rooms.map((r) => ({
+        type: 'action', label: r.name, value: `${r.players}/${r.maxPlayers}${r.access === 'password' ? ' *' : ''}`,
+        run: () => joinRoom(r.code, ''),
+      })) : [P('No public rooms right now.', 'gray')],
+    });
+  }
+
+  /** Into a room: its lobby screen, and its games as they start. */
+  function joinRoom(code, password) {
+    app.session?.leave();
+    const s = (app.session = new Session(code, { name: settings.playerName, password }, {
+      room: () => { if (app.menu.screen?.room === s) app.menu.render(); },
+      chat: () => { if (app.menu.screen?.room === s) app.menu.render(); },
+      start: (m) => startRoomGame(s, m),
+      ended: () => { if (app.session === s && app.state === 'game') backToRoom(s); },
+      closed: (_, why) => {
+        if (app.session !== s) return;
+        app.session = null;
+        if (app.state === 'game') toTitle();
+        else app.menu.push({ title: 'Multiplayer', items: [P(why)] });
+      },
+    }));
+    go(S.room(s));
+  }
+
+  async function backToRoom(s) {
+    await toTitle();
+    if (app.session === s) go(S.room(s));
+  }
+
+  // ---- a room's game: the same choices as skirmish and co-op. The host's settings say which;
+  // everyone works the game out from them the same way (roomPick), so a joiner loads what the host
+  // serves. Online games bring all their maps along (no fetching mid-game: each player needs them).
+  const ROOM_GAMES = { dm: SKIRMISH_GAMES.dm, team: SKIRMISH_GAMES.dm, tf: SKIRMISH_GAMES.tf };
+  const lqAllSp = () => ['start', ...lqEpisodes(index).flatMap((e) => e.maps), 'lq_end'].filter((m) => index.librequake.maps[m]);
+  function roomPick(st) {
+    if (st.mode === 'coop') {
+      const game = COOP_GAMES().some(([g]) => g === st.coop) ? st.coop : 'shareware';
+      const eps = GAMES().find((g) => g.id === game)?.episodes || [];          // (Prodigy: one, its own)
+      const ep = eps.find((e) => e.id === st.coopEp) || eps[0] || null;
+      // (the introduction is the hub: online, every map of the game, as no map is fetched mid-game)
+      const maps = !ep ? [] : ep.intro && game === 'librequake' ? lqAllSp() : ep.maps;
+      return { game, eps, ep, maps, first: ep ? ep.first : 'start' };
+    }
+    const cat = CATALOG(), games = ROOM_GAMES[st.mode] || ROOM_GAMES.dm;
+    const game = games.includes(st.game) ? st.game : games[0];
+    const g = cat[game];
+    const ep = g.eps.find((e) => e.id === st.ep) || g.eps[0];
+    const map = ep.maps.includes(st.map) ? st.map : ep.maps[0];
+    return { cat, games, game, g, ep, map };
+  }
+
+  /** The room's game: the host's engine serves it (through the room's broker), everyone else joins. */
+  async function startRoomGame(s, m) {
+    const st = m.settings;
+    const iHost = m.host === s.you || (m.host === undefined && s.isHost);
+    const broker = ['+set', 'net_ice_broker', brokerUrl(), '+set', 'pausable', '0'];
+    const join = ['+connect', '/' + m.resource], serve = ['+set', 'sv_port_rtc', '/' + m.resource];
+    let spec;
+    if (st.mode === 'coop') {
+      const { game, maps, first } = roomPick(st);
+      spec = { game, maps, seats: seatPlayers(1),
+        args: [...broker, ...(iHost ? ['+set', 'coop', '1', '+set', 'deathmatch', '0', '+skill', String(st.skill), '+map', first, ...serve] : join)] };
+    } else {
+      const { ep, map } = roomPick(st);
+      spec = matchSpec({ tf: st.mode === 'tf', team: st.mode === 'team', from: ep.src, map, pool: ep.maps, rules: st,
+        extraArgs: broker, after: serve });
+      if (!iHost) spec = { ...spec, args: [...broker, ...join], extraFiles: {} };
+    }
+    if (!iHost) await new Promise((r) => setTimeout(r, m.dropin ? 0 : 2500));     // (the host's server first)
+    return startGame({ ...spec, relay: true, online: true });
+  }
+
+  S.room = (s) => ({
+    room: s,
+    get title() { return s.room ? `Room ${s.code}` : 'Joining...'; },     // (read at every render)
+    items: () => {
+      const r = s.room;
+      if (!r) return [{ type: 'para', text: `Joining room ${s.code}...` }];
+      const st = r.settings, host = s.isHost;
+      const ro = !host || r.inGame;
+      const set = (k) => (v) => s.settings({ [k]: v });
+      const pick = roomPick(st);
+      return [
+        { type: 'info', lines: [r.name, `Code ${r.code}  -  ${r.access === 'public' ? 'anyone can join' : r.access === 'password' ? 'password' : 'invite only'}`], color: 'gold' },
+        { type: 'info', lines: r.members.map((m) => `${m.id === r.host ? '* ' : '  '}${m.name}${m.id === s.you ? ' (you)' : ''}`) },
+        { type: 'choice', label: 'Mode', readonly: ro, options: [['dm', 'Deathmatch'], ['team', 'Team deathmatch'], ['tf', 'Team Fortress'], ['coop', 'Co-op']], get: () => st.mode,
+          // (Team Fortress starts on its own maps; back from it, on the skirmish's default)
+          set: (v) => s.settings(v === 'tf' ? { mode: v, game: 'tf', ep: 'tf', map: CATALOG().tf.eps[0].maps[0], fraglimit: 0 }
+            : st.mode === 'tf' && v !== 'coop' ? { mode: v, game: 'shareware', ep: 'e1', map: 'e1m2' } : { mode: v }) },
+        ...(st.mode === 'coop' ? [
+          { type: 'choice', label: 'Game', readonly: ro, options: COOP_GAMES(), get: () => pick.game,
+            set: (v) => s.settings({ coop: v, coopEp: GAMES().find((g) => g.id === v)?.episodes[0]?.id || '' }) },
+          ...(pick.eps.length > 1 ? [{ type: 'dropdown', label: 'Episode', readonly: ro, options: pick.eps.map((e) => [e.id, e.name]), get: () => pick.ep.id, set: set('coopEp') }] : []),
+          { type: 'choice', label: 'Skill', readonly: ro, options: SKILLS, get: () => st.skill, set: set('skill') },
+        ] : [
+          { type: 'dropdown', label: 'Game', readonly: ro, options: pick.games.map((id) => [id, pick.cat[id].title]), get: () => pick.game,
+            set: (v) => { const e = pick.cat[v].eps[0]; s.settings({ game: v, ep: e.id, map: e.maps[0] }); } },
+          ...(pick.g.eps.length > 1 ? [{ type: 'dropdown', label: 'Episode', readonly: ro, options: pick.g.eps.map((e) => [e.id, e.name]), get: () => pick.ep.id,
+            set: (v) => s.settings({ ep: v, map: pick.g.eps.find((e) => e.id === v).maps[0] }) }] : []),
+          { type: 'dropdown', label: 'Map', readonly: ro, options: pick.ep.maps.map((m) => [m, mapTitle(m)]), get: () => pick.map, set: set('map') },
+          { type: 'slider', label: 'Bots', readonly: ro, min: 0, max: 15, get: () => st.bots, set: set('bots') },
+          { type: 'choice', label: 'Bot skill', readonly: ro, options: BOT_SKILL, get: () => st.botSkill, set: set('botSkill') },
+          { type: 'choice', label: st.mode === 'tf' ? 'Score limit' : 'Frag limit', readonly: ro, options: LIMITS, get: () => st.fraglimit, set: set('fraglimit') },
+          { type: 'choice', label: 'Time limit', readonly: ro, options: [[0, 'None'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min']], get: () => st.timelimit, set: set('timelimit') },
+          ...(st.mode !== 'tf' ? [{ type: 'toggle', label: 'Weapons stay', readonly: ro, get: () => !!st.weaponsStay, set: set('weaponsStay') }] : []),
+          { type: 'toggle', label: 'Autohop allowed', readonly: ro, get: () => !!st.autohop, set: set('autohop') },
+        ]),
+        { type: 'gap' },
+        ...s.chat.slice(-6).map((c) => ({ type: 'info', lines: [c.name ? `${c.name}: ${c.text}` : c.text], color: c.name ? null : 'gray' })),
+        { type: 'text', label: 'Say', get: () => '', set: () => {}, submit: (v) => s.say(v), max: 120 },
+        r.inGame ? { type: 'action', label: 'Join the game', run: () => s.send({ type: 'rejoin' }) }
+          : host ? { type: 'action', label: 'Start', run: () => s.start() }
+            : { type: 'info', lines: ['Waiting for the host to start'], color: 'gray' },
+        { type: 'action', label: 'Leave room', run: () => { app.session = null; s.leave(); app.menu.pop(); } },
+      ];
+    },
+    onBack: () => { app.session = null; s.leave(); },
+  });
+
+  // ---- options: ShareDoom's (the player first, then Video, Sound, Controls) ----
+  const opt = (label, key, extra) => ({ label, get: () => settings[key], set: (v) => update({ [key]: v }), ...extra });
+  // the player colours: each name drawn in its colour; greyed while a team game (TF, team deathmatch)
+  // sets them (the saved ones are kept for the next game: config.js gameColours)
+  const teamColours = () => app.state === 'game' && !!app.game?.teamGame;
+  const colourOf = (i) => app.theme?.playerColour?.(i) || null;
+  // the skin: greyed in Team Fortress, where the class sets it (config.js leaves it out there)
+  const tfSkin = () => app.state === 'game' && app.game?.game === 'tf';
+  S.options = () => ({
+    titlePic: 'p_option',
+    title: 'Options',
+    items: () => [
+      { type: 'text', ...opt('Player name', 'playerName'), max: 15 },
+      { type: 'dropdown', ...opt('Shirt colour', 'topColor'), options: COLOURS.map((c, i) => [i, c]), color: colourOf, disabled: teamColours() },
+      { type: 'dropdown', ...opt('Pants colour', 'bottomColor'), options: COLOURS.map((c, i) => [i, c]), color: colourOf, disabled: teamColours() },
+      ...(teamColours() ? [{ type: 'info', lines: ['Your team sets the colours in this game'], color: 'gray' }] : []),
+      { type: 'dropdown', ...opt('Skin', 'skin'), options: skinOptions(), icon: (v, size) => skinIcon(app, v, size), disabled: tfSkin() },
+      ...(tfSkin() ? [{ type: 'info', lines: ['Your class sets the skin in Team Fortress'], color: 'gray' }] : []),
+      { type: 'toggle', ...opt('Shareware look', 'look'), hint: 'Quake shareware art over LibreQuake' },
+      { type: 'gap' },
+      { type: 'action', label: 'Video', run: () => go(S.video()) },
+      { type: 'action', label: 'Sound', run: () => go(S.sound()) },
+      { type: 'action', label: 'Controls', run: () => go(S.controls()) },
+    ],
+  });
+  function skinOptions() {
+    const out = [['', 'Default']];
+    for (const s of index.skins) {
+      if (s.from === 'tf28') out.push([s.id, `TF ${s.id.slice(3)}`]);
+      else for (const p of s.pcx) out.push([p.replace(/\.pcx$/i, '').toLowerCase(), `${p.replace(/\.pcx$/i, '')} (${s.title.split(' ')[0]})`]);
+    }
+    return out;
+  }
+  S.controls = () => ({
+    title: 'Controls',
+    items: [
+      { type: 'slider', ...opt('Mouse speed', 'mouseSensitivity'), min: 1, max: 20 },
+      { type: 'toggle', ...opt('Invert mouse Y', 'invertMouse') },
+      { type: 'toggle', ...opt('Always run', 'alwaysRun') },
+      { type: 'gap' },
+      { type: 'action', label: 'Quake keys', run: () => go(S.bindings()) },
+      { type: 'action', label: 'Team Fortress keys', run: () => go(S.tfBindings()) },
+      { type: 'action', label: 'Gamepad', run: () => go(S.gamepad()) },
+      { type: 'action', label: 'Touch controls', run: () => go(S.touch()) },
+    ],
+  });
+  S.gamepad = () => ({
+    title: 'Gamepad',
+    items: [
+      { type: 'slider', ...opt('Stick dead zone', 'padDeadzone'), min: 0, max: 10 },
+      { type: 'slider', ...opt('Stick turn speed', 'padTurn'), min: 1, max: 10 },
+      { type: 'slider', ...opt('Stick look speed', 'padLook'), min: 1, max: 10 },
+    ],
+  });
+  // Touch controls: ShareDoom's screen (as Doom Classic for iOS's Controls and Settings), less Auto
+  // use and the scoreboard button (Quake: the Map button shows the scores)
+  const size = (v) => 64 + v * 8;                 // stick size 64..128 in 9 steps
+  const sizeStep = (v) => Math.round((v - 64) / 8);
+  const askMotion = async () => {
+    // iOS Safari only reports tilt after asking, from a tap.
+    const DM = window.DeviceMotionEvent;
+    if (DM?.requestPermission) { try { await DM.requestPermission(); } catch { /* denied */ } }
+  };
+  S.touch = () => ({
+    title: 'Touch Controls',
+    items: () => [
+      { type: 'choice', label: 'Touch controls', options: [['auto', 'On touch screens'], ['on', 'Always'], ['off', 'Off']],
+        get: () => settings.touchControls, set: (v) => update({ touchControls: v }) },
+      { type: 'choice', label: 'Layout',
+        options: [[0, 'Single thumbpad'], [1, 'Dual thumbpad'], [2, 'Direction wheel'], [3, 'Modern (swipe look)']],
+        get: () => settings.touchScheme, set: (v) => update({ touchScheme: v, touchLayout: null }) },
+      { type: 'action', label: 'Move the controls', run: () => app.editTouchLayout() },
+      { type: 'gap' },
+      { type: 'slider', label: 'Move stick size', min: 0, max: 8,
+        get: () => sizeStep(settings.touchMoveSize), set: (v) => update({ touchMoveSize: size(v) }) },
+      { type: 'slider', label: 'Turn stick size', min: 0, max: 8, disabled: settings.touchScheme === 3,
+        get: () => sizeStep(settings.touchTurnSize), set: (v) => update({ touchTurnSize: size(v) }) },
+      { type: 'slider', label: 'Look speed', min: 1, max: 10, disabled: settings.touchScheme !== 3,
+        get: () => settings.touchLook, set: (v) => update({ touchLook: v }) },
+      // (each slider sets only its own value)
+      { type: 'slider', label: 'Tilt move speed', min: 0, max: 10, get: () => settings.tiltMove,
+        set: (v) => { if (v && !settings.tiltMove) askMotion(); update({ tiltMove: v }); } },
+      { type: 'slider', label: 'Tilt turn speed', min: 0, max: 10, get: () => settings.tiltTurn,
+        set: (v) => { if (v && !settings.tiltTurn) askMotion(); update({ tiltTurn: v }); } },
+      { type: 'gap' },
+      { type: 'toggle', label: 'Center sticks', disabled: settings.touchScheme === 3, get: () => settings.centerSticks, set: (v) => update({ centerSticks: v }) },
+      { type: 'toggle', label: 'Ramp turn', disabled: settings.touchScheme === 3, get: () => settings.rampTurn, set: (v) => update({ rampTurn: v }) },
+      { type: 'toggle', label: 'Show controls', get: () => settings.drawControls, set: (v) => update({ drawControls: v }) },
+      { type: 'slider', label: 'Controls opacity', min: 1, max: 10, get: () => settings.touchOpacity, set: (v) => update({ touchOpacity: v }) },
+    ],
+  });
+
+  // Key bindings: two screens. The shared actions (ACTIONS less QUAKE_ONLY) are one setting shown in
+  // both; Team Fortress's own (TF_ACTIONS) take over their keys in TF only (config.js binds them last).
+  const bindItem = (table, key, [id, label]) => ({
+    type: 'bind', label, get: () => bindingsOf(table, settings[key])[id],
+    set: (slot, code) => { const n = { ...bindingsOf(table, settings[key]) }; n[id] = [...n[id]]; n[id][slot] = code; update({ [key]: n }); },
+  });
+  S.bindings = () => ({
+    title: 'Quake Keys',
+    items: () => ACTIONS.map((a) => bindItem(ACTIONS, 'bindings', a)),
+  });
+  S.tfBindings = () => ({
+    title: 'Team Fortress Keys',
+    items: () => [
+      { type: 'heading', label: 'Team Fortress', left: true },
+      ...TF_ACTIONS.map((a) => bindItem(TF_ACTIONS, 'tfBindings', a)),
+      { type: 'heading', label: 'Shared with Quake', left: true },
+      { type: 'para', text: 'A Team Fortress key wins over the same key below while you play Team Fortress.', color: 'gray' },
+      ...ACTIONS.filter(([id]) => !QUAKE_ONLY.has(id)).map((a) => bindItem(ACTIONS, 'bindings', a)),
+    ],
+  });
+  S.video = () => ({
+    title: 'Video',
+    items: () => [
+      { type: 'slider', ...opt('Field of view', 'fov'), min: 70, max: 130 },
+      { type: 'slider', ...opt('Brightness', 'brightness'), min: 0, max: 10 },
+      { type: 'choice', ...opt('Screen size', 'viewSize'), options: [[100, 'Status bar'], [110, 'Small HUD'], [120, 'No HUD']] },
+      { type: 'choice', ...opt('Textures', 'smoothTextures'), options: [[false, 'Classic'], [true, 'Smooth']] },
+      { type: 'toggle', label: 'Crosshair', get: () => settings.crosshair, set: (v) => { update({ crosshair: v }); app.menu.render(); } },
+      ...(settings.crosshair ? [
+        { type: 'dropdown', ...opt('Crosshair style', 'crosshairStyle'), options: CROSSHAIR_STYLES,
+          icon: (v, o) => crosshairIcon(app.theme, v, settings.crosshairColor, o) },
+        { type: 'dropdown', ...opt('Crosshair colour', 'crosshairColor'), options: CROSSHAIR_COLOURS.map(([id, name]) => [id, name]),
+          color: (v) => { const c = CROSSHAIR_COLOURS.find(([id]) => id === v); return c && v !== 'black' ? '#' + c[2].split(' ').map((n) => (+n).toString(16).padStart(2, '0')).join('') : null; } },
+        { type: 'slider', ...opt('Crosshair opacity', 'crosshairAlpha'), min: 1, max: 10 },
+        { type: 'choice', ...opt('Crosshair size', 'crosshairSize'), options: [[1, 'Small'], [2, 'Normal'], [3, 'Large'], [4, 'Huge']] },
+      ] : []),
+      { type: 'choice', ...opt('Weapon FOV', 'weaponFov'), options: [[0, 'Same as view'], ...[60, 70, 80, 90, 100, 110, 120].map((f) => [f, String(f)])] },
+      { type: 'slider', ...opt('Weapon side', 'weaponSide'), min: -10, max: 10 },
+      { type: 'slider', ...opt('Weapon height', 'weaponHeight'), min: -10, max: 10 },
+      { type: 'slider', ...opt('Weapon depth', 'weaponDepth'), min: -10, max: 10 },
+      { type: 'choice', ...opt('Weapon size', 'weaponSize'), options: [50, 60, 70, 80, 90, 100].map((p) => [p, `${p}%`]), hint: 'A lower Weapon FOV draws it bigger' },
+      { type: 'toggle', ...opt('Damage flash', 'damageFlash') },
+      { type: 'toggle', ...opt('Show FPS', 'showFps') },
+      ...crtItems(),
+    ],
+  });
+  S.sound = () => ({
+    title: 'Sound Volume',
+    items: [
+      { type: 'slider', ...opt('Sound volume', 'sfxVolume'), min: 0, max: 10 },
+      { type: 'slider', ...opt('Music volume', 'musicVolume'), min: 0, max: 10 },
+      { type: 'toggle', ...opt('Shareware music', 'lqMusic'), hint: "LibreQuake's soundtrack in the Quake shareware" },
+      { type: 'toggle', ...opt('Random music', 'randomMusic'), hint: "LibreQuake's level music on maps with no music" },
+      { type: 'toggle', ...opt('Menu sounds', 'uiSounds') },
+    ],
+  });
+
+  // ---- saved games (single player and co-op) ----
+  const canSave = () => ['shareware', 'librequake', 'prodigy'].includes(app.game?.game);
+  async function openSaves(mode) {
+    const slots = await listSaves();
+    go({
+      titlePic: mode === 'save' ? 'p_save' : 'p_load',
+      title: mode === 'save' ? 'Save Game' : 'Load Game',
+      items: slots.map((v, i) => ({
+        type: 'action', label: v ? v.title || `Slot ${i + 1}` : '- empty -', disabled: mode === 'load' && !v,
+        value: v ? new Date(v.time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '',
+        run: () => (mode === 'save' ? saveTo(i) : loadFrom(i)),
+      })),
+    });
+  }
+  async function saveTo(slot) {
+    const eng = app.engine;
+    const name = `s${slot}`;
+    eng.command(`save ${name}`);
+    // FTE writes it within a frame or two: fte/sN.sav (or under the game's own folder)
+    let path = null, bytes = null;
+    for (let t = 0; t < 30 && !bytes; t++) {
+      await new Promise((r) => setTimeout(r, 100));
+      path = eng.mod.fileNames().find((f) => f.endsWith(`/${name}.sav`));
+      bytes = path && eng.readFile(path);
+    }
+    if (!bytes) return;
+    await putSave(slot, { bytes, path, spec: { game: app.game.game, maps: app.game.maps || [], seats: app.game.seats } });
+    app.menu.pop();
+    closeMenu();
+  }
+  async function loadFrom(slot) {
+    const v = await getSave(slot);
+    if (!v) return;
+    // (the saved map comes first: maps after it are fetched as the game reaches them)
+    const lines = new TextDecoder('latin1').decode(v.bytes.subarray ? v.bytes.subarray(0, 8192) : new Uint8Array(v.bytes).subarray(0, 8192)).split('\n');
+    const map = lines.find((l) => /^[\w+-]+$/.test(l.trim()) && mapKnown(index, v.spec, l.trim()))?.trim();
+    return startGame({ ...v.spec, need: map ? [map] : [], extraBytes: { [v.path]: v.bytes }, args: ['+load', `s${slot}`] });
+  }
+
+  // ---- in a game ----
+  S.pause = () => ({
+    title: 'Paused',
+    noBack: true,
+    items: [
+      { type: 'action', label: 'Resume', run: () => closeMenu() },
+      { type: 'action', label: 'Options', run: () => go(S.options()) },
+      ...(canSave() ? [
+        { type: 'action', label: 'Save Game', run: () => openSaves('save') },
+        { type: 'action', label: 'Load Game', run: () => openSaves('load') },
+      ] : []),
+      ...(app.session ? [
+        { type: 'action', label: app.session.isHost ? 'End the game' : 'Back to the room', run: () => { const s = app.session; if (s.isHost) s.ended(); backToRoom(s); } },
+        { type: 'action', label: 'Leave room', run: () => { const s = app.session; app.session = null; s.leave(); toTitle(); } },
+      ] : [
+        { type: 'action', label: 'Quit Game', run: () => toTitle() },
+      ]),
+    ],
+    onBack: () => { closeMenu(); return false; },
+  });
+
+  // ---- credits: one page per game, as ShareDoom's (src/shell/screens-credits.js) ----
+  S.credits = creditsScreens(app, go).credits;
+
+  return S;
+}

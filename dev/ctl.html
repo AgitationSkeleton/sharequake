@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ShareQuake room controller (tests)</title></head>
+<body>
+<script>
+// Tests: a room made and filled from the game's origin, the members' sockets kept open here.
+window.makeRoom = async (server, names) => {
+  const made = await (await fetch(server + '/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"name":"test"}' })).json();
+  const ws = server.replace(/^http/, 'ws');
+  window.members = [];
+  for (const name of names) {
+    const s = new WebSocket(`${ws}/rooms/${made.code}`);
+    s.msgs = [];
+    s.onmessage = (e) => s.msgs.push(JSON.parse(e.data));
+    await new Promise((r) => { s.onopen = r; });
+    s.send(JSON.stringify({ type: 'hello', name }));
+    members.push(s);
+  }
+  await new Promise((r) => setTimeout(r, 300));
+  return made.code;
+};
+window.startGame = async () => {
+  members[0].send(JSON.stringify({ type: 'start' }));
+  for (let i = 0; i < 40; i++) {
+    const s = members[0].msgs.find((m) => m.type === 'start');
+    if (s) return s.resource;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return null;
+};
+</script>
+</body></html>

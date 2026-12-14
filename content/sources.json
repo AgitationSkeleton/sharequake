@@ -1,0 +1,134 @@
+{
+  "_about": [
+    "ShareQuake content manifest: every file the game uses that is not our own, pinned by sha1, with its original source.",
+    "fetch.runtime: the browser downloads it from that URL itself (the host sends Access-Control-Allow-Origin: *), checks the sha1 and caches it; our site never serves it.",
+    "fetch.build: tools/fetch_content.py downloads the original archive at build time (no CORS there) and the site serves that archive unmodified; the browser unpacks it.",
+    "fetch.proxy: no CORS and terms that rule out rehosting: the Worker passes the original archive through from its source on each request, never storing it.",
+    "status: ok = byte-identical to the local reference copy; differs = the original release differs from the local copy (decision needed); unknown = no public source found.",
+    "Local reference copies: the owner's data folder beside the repository (never committed)."
+  ],
+  "packages": [
+    {
+      "id": "q1sw", "title": "Quake shareware (Episode 1)", "license": "id shareware: free, unmodified, whole archive only",
+      "archive": "quake106.zip", "size": 9094045, "sha1": "f8a1a509b094ccdbed3c54b96f7d9b351c0898f5",
+      "member": "id1/pak0.pak (inside the installer's resource.1)", "member_sha1": "36b42dc7b6313fd9cabc0be8b9e9864840929735",
+      "fetch": { "build": "https://www.gamers.org/pub/idgames/idstuff/quake/quake106.zip", "mirrors": ["https://youfailit.net/pub/idgames/idstuff/quake/quake106.zip"] },
+      "member_path": "resource.1 (an LHA self-extractor) -> ID1\\PAK0.PAK",
+      "note": "id's original archive, served unmodified; the browser unpacks it (src/content/zip.js, src/content/lha.js). The idgames mirror of id's FTP (idstuff/quake)."
+    },
+    {
+      "id": "librequake", "title": "LibreQuake", "license": "BSD-3 (art, sound, maps), GPL-2 (progs.dat, qwprogs.dat, pop.lmp)",
+      "archive": "full.zip", "size": 115678161, "sha1": "05181e7f1dd41658cf6c810e918dd3908e4c256a",
+      "fetch": { "build": "https://github.com/lavenderdotpet/LibreQuake/releases/download/v0.09-beta/full.zip" },
+      "version": "v0.09-beta",
+      "note": "Permissive: repacked by our tools into a ~20 MB base pack plus one file per map, downloaded when needed."
+    },
+    {
+      "id": "qtest", "title": "QTest (February 1996)", "license": "id QTest licence: free electronic distribution, compressed, with LICENSE.TXT, unmodified",
+      "archive": "qtest1.zip", "size": 4316050, "sha1": "35dd8c4b7d470feddfe7598a359ae7025229106d",
+      "member": "ID1.PAK", "member_sha1": "f0d7b52b6eae68c18f2ad796e5bdd154e8234bea",
+      "fetch": { "build": "", "note": "parked with the QTest work (docs/QTEST-BSP.md); gamers.org has no qtest1.zip at idstuff/quake" },
+      "maps": ["test1", "test2", "test3"]
+    },
+    {
+      "id": "prodigy_se", "title": "Prodigy Special Edition", "author": "Dario Casali", "year": 1997,
+      "license": "readme: \"You can play Quake with it. You can't do anything else with it.\" Passed through from Quaddicted on demand by the Worker (Quaddicted sends no CORS), never stored on our site",
+      "archive": "prodigy_se.zip", "size": 4585258, "sha1": "559534be0ac38ead0c846a179de88051b846c1ab",
+      "member": "Pak0.pak (gamedir pse/)",
+      "fetch": { "proxy": "https://www.quaddicted.com/files/by-sha256/54/549668ad72f070d8616913320623ec1d7fc5d7fb7fcf91fce88ea694ad22545b/prodigy_se.zip" },
+      "maps": ["start", "p_se_1", "p_se_2", "p_se_3", "p_se_3b", "p_se_4", "p_se_xxx"],
+      "modes": ["sp", "coop", "dm"],
+      "note": "Every level has 6 co-op and 11 deathmatch starts (readme). Its own start.bsp: runs as its own game directory over id1. Needs id1 progs.dat (shareware or LibreQuake)."
+    },
+    {
+      "id": "tf28", "title": "Team Fortress 2.8 (client + server)", "license": "TeamFortress Software: free electronic distribution, archive complete and README unmodified",
+      "archive": "tf28.zip", "size": 4204316, "sha1": "06fead6261a38cdbec4ef16d509b3e05e8bfdd69",
+      "fetch": { "build": "https://www.quaddicted.com/files/mirrors/ftp.planetquake.com/teamfortress/tf28.zip" },
+      "member_path": "FORTRESS/PAK0.PAK",
+      "note": "fortress/pak0.pak holds the nine class skins (skins/tf_*.pcx)."
+    },
+    {
+      "id": "tf29qw", "title": "Team Fortress 2.9 QuakeWorld progs", "license": "as tf28",
+      "archive": "tf29qw.zip", "size": 626175, "sha1": "28c46bf2010c8aec8197ee04ee05ee22b96ee08b",
+      "fetch": { "build": "https://www.quaddicted.com/files/mirrors/ftp.planetquake.com/teamfortress/tf29qw.zip" }
+    }
+  ],
+  "skins": [
+    { "id": "tf_scout", "pcx": "tf_scout.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_scout.pcx" },
+    { "id": "tf_snipe", "pcx": "tf_snipe.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_snipe.pcx" },
+    { "id": "tf_sold", "pcx": "tf_sold.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_sold.pcx" },
+    { "id": "tf_demo", "pcx": "tf_demo.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_demo.pcx" },
+    { "id": "tf_medic", "pcx": "tf_medic.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_medic.pcx" },
+    { "id": "tf_hwguy", "pcx": "tf_hwguy.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_hwguy.pcx" },
+    { "id": "tf_pyro", "pcx": "tf_pyro.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_pyro.pcx" },
+    { "id": "tf_spy", "pcx": "tf_spy.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_spy.pcx" },
+    { "id": "tf_eng", "pcx": "tf_eng.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_eng.pcx" },
+    {
+      "id": "tron", "title": "TRON Skins for QuakeWorld", "author": "Vio", "license": "CC BY-NC-ND 4.0 (the author's own)",
+      "archive": "tron_skins_for_quake.zip", "size": 521441, "md5": "bc28ebd8a0cddefb1ea12ab4eefba957", "sha1": "95768aab336fde5dc31d0dc6de67869e08015586",
+      "pcx": ["ARES.pcx", "CLU.pcx", "GRNPROGRAM.pcx", "PROGRAM.pcx", "PURPLETRON.pcx", "RINZLER.pcx", "TRON.pcx"],
+      "fetch": { "build": "https://gamebanana.com/dl/1553040", "api": "https://gamebanana.com/apiv11/Mod/631103?_csvProperties=_aFiles,_sName,_sLicense" },
+      "note": "GameBanana mod 631103, file 1553040. Its download redirect chain has a hop without CORS, so it is fetched at build time. Drawn as made, not as Quake would: GRNPROGRAM carries its own palette (76 of its colours differ from Quake's), all use the fullbright range 224-255 (1-9% of pixels), RINZLER has 2% in the pants range 96-111."
+    }
+  ],
+  "maps": [
+    { "map": "dcdm3", "set": "dm", "title": "dcdm3", "author": "Dario Casali", "year": 1996, "sha1": "284f024af7e2d319232cbfe141a37dbd03d2bdbc", "size": 849156, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/dcdm3.bsp" }, "original": "https://www.quaddicted.com/files/maps/multiplayer/dcdm3.zip", "license": "Internet/BBS distribution; not to be used as a base for other levels" },
+    { "map": "dcdm5", "set": "dm", "title": "dcdm5", "author": "Dario Casali", "year": 1997, "sha1": "963905517f9e7776957fb95ea320c9fe6aa465eb", "size": 741144, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/dcdm5.bsp" }, "original": "https://www.quaddicted.com/files/maps/multiplayer/dcdm5.zip", "license": "as dcdm3" },
+    { "map": "dm4ish", "set": "dm", "title": "DM4-ish", "author": "Aardappel", "year": 1999, "sha1": "3e29d68c96dc704e533cb99de0e12a44081e7ca4", "size": 400004, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/dm4ish.bsp" }, "original": "https://www.quaddicted.com/files/maps/multiplayer/dm4ish.zip", "license": "\"Distribution in any way is ok.\"" },
+    { "map": "e1m2ish", "set": "dm", "title": "E1M2-ish", "author": "Aardappel", "year": 1999, "sha1": "3ef0a4f7548a952007ae78371e44feca716acc3a", "size": 734724, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/e1m2ish.bsp" }, "original": "https://www.quaddicted.com/files/maps/multiplayer/e1m2ish.zip", "license": "\"Distribution in any way is ok.\"",
+      "note": "The public release, chosen over the local copy (721,820 bytes, sha1 9eb4a026…), which differed only in its entity lump." },
+    { "map": "q3dm6ish", "set": "dm", "title": "Q3DM6-ish", "author": "Aardappel", "year": 1999, "sha1": "85a0ed9e7c4b5fdc604c58e21b8342436c16213e", "size": 490628, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/q3dm6ish.bsp" }, "license": "readme not seen; Aardappel's others allow any distribution",
+      "note": "Quaddicted's q3dm6ish.zip holds a different (368,640-byte) build." },
+    { "map": "dm7", "set": "dm", "title": "Acrophobia", "author": "id Software (American McGee, Dave Namaksy; finished by others)", "year": 1997, "sha1": "bff2e4cbf4d90ecfdd56a4af3b3bc783173d70d9", "size": 587644, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/dm7.bsp" }, "original": "https://www.quaddicted.com/files/maps/multiplayer/dm7.zip", "license": "released by id Software on its FTP site (idstuff); idgames2 dm7.txt tells its history" },
+    { "map": "q1dm17", "set": "dm", "title": "The Longest Yard", "author": "Jeff McWhorter", "year": 2000, "sha1": "dd7a49d70b69b377235ec17585cc8f5c5ef1a976", "size": 1573680, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/q1dm17.bsp" }, "original": "https://www.quaddicted.com/files/maps/multiplayer/q1dm17.zip", "license": "Internet/BBS only",
+      "note": "Local q1_q3dm17.bsp is the same file; listed once." },
+    { "map": "q1edge", "set": "dm", "title": "The Edge", "author": "id Software", "sha1": "3fe293da0323a1f6444fa7cb86fca9ef479261a7", "size": 1221260, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/q1edge.bsp" }, "original": "https://www.quaddicted.com/files/maps/multiplayer/q1edge.bsp", "license": "no readme found" },
+    { "map": "ztndm3", "set": "dm", "title": "Blood Run", "author": "Sten \"ztn\" Uusvali", "year": 1997, "sha1": "d586562ebf58888618cd9b72f59f589e87d8c791", "size": 394888, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/ztndm3.bsp" }, "original": "idgames2 levels/deathmatch/v-z/ztndm3.zip", "license": "redistribute with txt untouched and credit" },
+    { "map": "ztndm4", "set": "dm", "title": "The Steeler", "author": "Sten \"ztn\" Uusvali", "year": 1997, "sha1": "8e5b222ab4b90473e950f2cccd944762e459f85f", "size": 402204, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/ztndm4.bsp" }, "original": "idgames2 levels/deathmatch/v-z/ztndm4.zip", "license": "as ztndm3; textures not to be extracted" },
+    { "map": "ztndm5", "set": "dm", "title": "Painkiller", "author": "Sten \"ztn\" Uusvali", "year": 1997, "sha1": "26983ce53ca4125d5b0f29ef29dedcc2fea41a77", "size": 572616, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/ztndm5.bsp" }, "original": "idgames2 levels/deathmatch/v-z/ztndm5.zip", "license": "as ztndm3" },
+    { "map": "ztndm6", "set": "dm", "title": "The Vomitorium", "author": "Sten \"ztn\" Uusvali", "year": 1998, "sha1": "e7c2785e9aa578530ad6d5c4b3407972734fa269", "size": 484868, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/ztndm6.bsp" }, "original": "idgames2 levels/deathmatch/v-z/ztndm6.zip", "license": "free electronic distribution, unmodified, no commercial servers" },
+    { "map": "campgrounds", "set": "dm", "title": "Campgrounds", "author": "Unknown", "sha1": "5ae020811c8a41418adfbe0cfe6ecd2f244527ba", "size": 2367648, "status": "ok",
+      "fetch": { "runtime": "https://raw.githubusercontent.com/AgitationSkeleton/redchanitfastdl_quake/main/quake/qw/maps/campgrounds.bsp" }, "license": "unknown author",
+      "note": "From Vio's public REDchanit FastDL repo (byte-identical, CORS *); the maker is unknown." },
+    { "map": "wiseau", "set": "dm", "title": "Wiseau", "author": "Unknown", "year": 2023, "sha1": "98cd27d9c3cb90e35c908df45248af3de11ed8ce", "size": 1622904, "status": "ok",
+      "fetch": { "runtime": "https://raw.githubusercontent.com/AgitationSkeleton/redchanitfastdl_quake/main/quake/qw/maps/wiseau.bsp" },
+      "listed": { "page": "https://gamebanana.com/mods/679134", "archive": "wiseau.zip", "archive_sha1": "d33e06def2059856ae597afc404ae307401fa135", "download": "https://gamebanana.com/dl/1707956" },
+      "license": "unknown author; uploaded to GameBanana by Vio under CC BY-NC-ND 4.0",
+      "note": "Fetched from Vio's public REDchanit FastDL repo (byte-identical, CORS *); also published as GameBanana mod 679134." },
+
+    { "map": "2fort5r", "set": "tf", "title": "Two Forts", "author": "John \"Jojie\" Cook, Someone", "year": 1998, "sha1": "122c7a9e614514670b6cf814cd3402d83d460536", "size": 913516, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/2fort5r.bsp" }, "original": "idgames2 levels/team_fortress/0-9/2fort5r.zip", "license": "none stated" },
+    { "map": "4f4", "set": "tf", "title": "4f4", "author": "Mike \"Mr Havoc\" Alsop", "year": 1997, "sha1": "200e791534e14142522c1a954b57ea5eac3c7ee9", "size": 956728, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/4f4.bsp" }, "original": "idgames2 levels/team_fortress/0-9/4f4.zip", "license": "none stated" },
+    { "map": "bam4", "set": "tf", "title": "BaM", "author": "Brian \"Midori\" Green", "year": 1997, "sha1": "5effaba1e43a2386638c32c99b5b4e1b4d2ad9c4", "size": 1986904, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/bam4.bsp" }, "original": "idgames2 levels/team_fortress/a-c/bam4.zip", "license": "none stated",
+      "note": "The QW database copy (Fairplay entities), chosen over the local copy (sha1 5ba8c599…). The original 1997 zip has a 2,000,708-byte build." },
+    { "map": "border1", "set": "tf", "title": "Cross the Border", "author": "Kyle \"[REC]Someone\" Graehl", "year": 1997, "sha1": "67308e122bc2e1d5636c82e6affcb243255981ca", "size": 273224, "status": "ok",
+      "fetch": { "build": "https://www.quaddicted.com/files/idgames2/levels/team_fortress/a-c/border1.zip", "archive_sha1": "a89f0a720eb8e85c708ec842ce706b79e645bc0e", "member": "BORDER1.BSP", "extra": { "YH.WAV": "sound/items/yh.wav", "CARS.WAV": "sound/items/cars.wav" } }, "license": "(c) 1997 Kyle Graehl, no grant" },
+    { "map": "canalzon", "set": "tf", "title": "The Canal Zone", "author": "David \"Ramirez\" Sawyer", "year": 1997, "sha1": "89da725c84c5f36bbd70a493998cfb9da876ccc8", "size": 2464124, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/canalzon.bsp" }, "original": "idgames2 levels/team_fortress/a-c/canalzon.zip", "license": "none stated" },
+    { "map": "hunted", "set": "tf", "title": "The Hunted President", "author": "Roger Soder", "year": 1997, "sha1": "4898c9427f42c04f1188341f95b0295733d272c5", "size": 601124, "status": "ok",
+      "fetch": { "build": "https://www.quaddicted.com/files/idgames2/levels/team_fortress/g-i/hunted.zip", "archive_sha1": "7cd44c864afc46146d035b154df20a05e0a29f8f", "member": "hunted.bsp" }, "license": "Internet/BBS only; not to be used as a base for other levels",
+      "note": "The QW repo and FortressOne copies are altered variants; only the original zip matches." },
+    { "map": "well6", "set": "tf", "title": "The Well", "author": "Jim \"Sgt.Thundercok\" Kaufman", "year": 1997, "sha1": "3de15a6015cdb406021a1ae5f1d2c8a04c6f6c00", "size": 1949836, "status": "ok",
+      "fetch": { "build": "https://www.quaddicted.com/files/idgames2/levels/team_fortress/v-z/well6.zip", "archive_sha1": "0eb39303606ff3cf6dbf3bbd62ceca5a56b6372f", "member": "well6.bsp" }, "license": "none stated",
+      "note": "The original release, chosen over the local copy (1,893,672 bytes, sha1 d8387322…), a different compile." },
+    { "map": "xpress2", "set": "tf", "title": "Xpress your imagination 2", "author": "Joel \"Bladez\" Warren", "year": 1999, "sha1": "a0f587996e969b87c761f102edcfc6504ed33009", "size": 405324, "status": "ok",
+      "fetch": { "runtime": "https://maps.quakeworld.nu/all/xpress2.bsp" }, "license": "free distribution, unmodified, no commercial use" },
+    { "map": "xpress3", "set": "tf", "title": "Xpress your imagination 3", "author": "Joel \"Bladez\" Warren", "year": 2002, "sha1": "cc22ef1a66b926f91abeb089a3c198ca26a73e5c", "size": 336036, "status": "ok",
+      "fetch": { "runtime": "https://raw.githubusercontent.com/FortressOne/map-repo/master/fortress/package/xpress3/maps/xpress3.bsp" }, "license": "as xpress2",
+      "note": "The QW repo copy differs; Quaddicted's xpress3.zip is a Half-Life TFC map." }
+  ]
+}

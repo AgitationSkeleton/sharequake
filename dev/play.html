@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ShareQuake content test</title>
+<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } canvas { width: 100%; height: 100%; display: block; }
+canvas { position: fixed; inset: 0; }
+#status { position: fixed; left: 8px; bottom: 6px; color: #c8a060; font: 12px monospace; }</style>
+</head>
+<body>
+<div id="status"></div>
+<script type="module">
+// Dev page: a game through the content loader (src/content/loader.js) and the built content
+// (tools/fetch_content.py, tools/build_nav.py), served by tools/devserver.py.
+//   ?game=shareware|librequake|dm|tf|prodigy &maps=a,b &skins=tf,tron &overlay=0 &music=2,3
+//   &args=+map%20ztndm3   (engine arguments, after the game's own)
+//   &relay=1              online through a room server (with +set net_ice_broker ws://... in args)
+import { configure, gameFiles } from '../src/content/loader.js';
+import { Engine } from '../src/engine/engine.js';
+
+const q = new URLSearchParams(location.search);
+const list = (k) => (q.get(k) || '').split(',').filter(Boolean);
+const status = (t) => { document.getElementById('status').textContent = t; };
+configure({ base: '/build/site/', proxy: '/fetch?url=' });
+
+try {
+  const index = await (await fetch('/build/site/content/index.json')).json();
+  status('content…');
+  const t0 = performance.now();
+  const { files, args } = await gameFiles(index, {
+    game: q.get('game') || 'shareware', maps: list('maps'), skins: list('skins'),
+    overlay: q.get('overlay') !== '0', music: list('music').map(Number),
+  });
+  window.__content = { files: Object.keys(files), ms: 0 };
+  // (the engine waits for every promise itself; time them here for the test)
+  await Promise.all(Object.values(files));
+  window.__content.ms = Math.round(performance.now() - t0);
+  console.log(`content ready: ${Object.keys(files).length} files in ${window.__content.ms} ms`);
+  // (tests: the engine's commands, forwarded once it is up)
+  window.Module = { command: (t) => window.__engine?.command(t), readFile: (p) => window.__engine?.readFile(p) };
+  window.__engine = await Engine.start({
+    host: document.body, files,
+    args: [...args, ...(q.get('args') || '').split(' ').filter(Boolean)],
+    onLog: (t) => console.log(t),
+    relay: q.get('relay') === '1',
+  });
+  console.log('engine started');
+} catch (e) {
+  console.error('content failed: ' + (e.stack || e));
+  status('content failed: ' + e.message);
+}
+</script>
+</body>
+</html>
