@@ -39,4 +39,9 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Gamepads (Bluetooth or USB) work, but none is needed: no store filtering on them, nor on a
+         touch screen (a TV or a Chromebook with a pad, keyboard and mouse can play too) -->
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 </manifest>

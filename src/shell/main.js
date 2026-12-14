@@ -8,9 +8,10 @@ import { play } from './sound.js';
 import { settings, update, onSettings } from './settings.js';
 import { screens } from './screens.js';
 import { Engine, preloadEngine } from '../engine/engine.js';
-import { engineConfig } from '../engine/config.js';
+import { engineConfig, GAME_SETUP } from '../engine/config.js';
 import { configure, gameFiles, sharewarePak, fetchPinned, onProgress, mapKnown, randomMusicFiles } from '../content/loader.js';
 import { TouchControls } from '../input/touch.js';
+import { TouchSeats } from '../input/touchseats.js';
 import { initOffline } from '../offline/offline.js';
 import { initRecords } from './records.js';
 import { Saver } from './saver.js';
@@ -98,18 +99,28 @@ async function startGameNow(spec, title, ticket) {
   if (title) {
     eng.inputOff = true;
     app.touch?.stop();
+    app.touchSeats?.stop();
     setState('title');
   } else if (spec.saver) {
     // the screensaver: watched, never played (no input reaches the engine; Esc, Start or a tap pauses)
     closeMenu();
     eng.inputOff = true;
     app.touch?.stop();
+    app.touchSeats?.stop();
     setState('game');
   } else {
     closeMenu();
     setState('game');
-    // the on-screen controls (they show on a touch screen, or when asked); one player only
-    if ((spec.seats || []).length <= 1) app.touch.start(); else app.touch.stop();
+    // the on-screen controls: one player's (they show on a touch screen, or when asked), or in
+    // splitscreen a set for each player who chose Touch (src/input/touchseats.js; Facing turns
+    // player 2's view round: the CRT pass draws it, crt.js)
+    const seats = spec.seats || [];
+    if (seats.length <= 1) { app.touchSeats.stop(); app.touch.start(); }
+    else {
+      app.touch.stop();
+      app.touchSeats.start(seats.map((p, i) => p.device || settings.seats[i]), settings.splitLayout === 'facing');
+    }
+    app.crt?.apply();
   }
   return eng;
 }
@@ -176,6 +187,26 @@ async function randomMusic(spec) {
   if (!settings.randomMusic || (spec.game === 'shareware' && !settings.lqMusic)) return null;
   try { return await randomMusicFiles(app.index); } catch { return null; }
 }
+/**
+ * Shareware music (settings.lqMusic) turned on or off while the shareware runs (the title's demos, a
+ * game): its LibreQuake tracks go in, and the engine starts the map's track as soon as it finds it
+ * (snd_dma.c: Media_NextTrack, every frame while nothing plays); or they come out and the music fades.
+ * (Random music's tracks are the same files: the shareware has none without this option either.)
+ */
+function sharewareMusic(eng) {
+  if (!eng?.running || (app.game ? app.game.game !== 'shareware' : app.state !== 'title')) return;
+  if (!settings.lqMusic) {
+    for (const t of LQ_ALL_TRACKS) eng.removeFile(`id1/music/track${String(t).padStart(2, '0')}.ogg`);
+    eng.command('fs_flush;music_next');            // (fades the track out; the map's own comes back with its file)
+    return;
+  }
+  gameFiles(app.index, { game: 'shareware', maps: app.game?.maps || [], music: 'maps' })
+    .then(({ files }) => Promise.all(Object.entries(files).filter(([path]) => path.startsWith('id1/music/'))
+      .map(([path, v]) => Promise.resolve(v).then((b) => eng.addFile(path, b)).catch(() => {}))))
+    .then(() => { if (eng.running && settings.lqMusic) eng.command('fs_flush'); })
+    .catch(() => { /* offline: no music */ });
+}
+const LQ_ALL_TRACKS = Array.from({ length: 98 }, (_, i) => i + 2);
 function addMusic(eng, more) {
   more().then(([path, bytes]) => {
     if (!eng.running) return;
@@ -275,7 +306,7 @@ export function closeMenu() {
     if (conUp) app.engine.command('toggleconsole');
     // back to mouse look at once (Resume is a click or key press, which lets the page ask): without
     // this the game waited for a click on it first. Not for the screensaver, touch play or a pad.
-    if (app.state === 'game' && !app.saver && !app.touch?.active && !padResume) {
+    if (app.state === 'game' && !app.saver && !touchOnly() && !padResume) {
       if (!conUp) lockMouse(app.engine.canvas);
       else {                                       // (once the engine has shut the console: a few frames)
         let n = 0;
@@ -295,6 +326,8 @@ let padResume = false;          // (set when a gamepad's button closes the menu)
 for (const ev of ['keydown', 'pointerdown']) window.addEventListener(ev, () => { padResume = false; }, true);
 
 const menuOpen = () => document.body.classList.contains('menu-open');
+/** Touch play with no mouse player (touch controls, or touch splitscreen without a Keyboard + mouse seat): no pointer lock. */
+const touchOnly = () => !!app.touch?.active || (!!app.touchSeats?.active && !app.touchSeats.kbm);
 /** The engine's console is down (the engine then frees the mouse itself: ftejslib.js sqWantLock). */
 const engineConsoleUp = () => app.state === 'game' && app.engine?.mod?.sqWantLock === 0;
 
@@ -313,7 +346,7 @@ window.addEventListener('keydown', (e) => {
   // the console: FTE lets the mouse go while it is down, which must not pause the game; Esc closes it
   if (e.code === 'Backquote' && app.state === 'game' && !e.repeat) {
     app.consoleOpen = !app.consoleOpen;
-    if (!app.consoleOpen && !app.touch?.active) setTimeout(() => { if (app.engine) lockMouse(app.engine.canvas); }, 0);
+    if (!app.consoleOpen && !touchOnly()) setTimeout(() => { if (app.engine) lockMouse(app.engine.canvas); }, 0);
     return;
   }
   if (e.code === 'Escape' && app.state === 'game' && (app.consoleOpen || engineConsoleUp())) {
@@ -326,7 +359,7 @@ window.addEventListener('keydown', (e) => {
   }
   // back on the keyboard after the pad (a pad's Resume leaves the mouse free): any key in the game
   // takes the mouse again, so keyboard + mouse and a gamepad can take turns (a click does too: FTE)
-  if (e.code !== 'Escape' && app.state === 'game' && app.engine && !app.saver && !app.touch?.active &&
+  if (e.code !== 'Escape' && app.state === 'game' && app.engine && !app.saver && !touchOnly() &&
       !document.pointerLockElement && !app.consoleOpen && !engineConsoleUp()) lockMouse(app.engine.canvas);
   if (e.code === 'Escape' && app.state === 'game') {
     e.preventDefault();
@@ -377,16 +410,26 @@ async function boot() {
   initOffline();               // the published site plays offline once installed (sw.js)
   app.menu = new Menu(menuRoot, { theme: () => app.theme, sound: uiSound });
   initRecords(app);
-  app.touch = new TouchControls(host, {
+  const touchHooks = {
     settings: () => settings,
     command: (t) => app.engine?.command(t),
     look: (yaw, pitch) => app.engine?.touchLook(yaw, pitch),
+    seatLook: (seat, yaw, pitch) => app.engine?.seatTouchLook(seat, yaw, pitch),
     pic: (n) => app.theme?.pic(n),
     smallText: (s, o) => app.theme?.smallText(s, o),
     onMenu: () => openMenu(app.S.pause()),
     sound: uiSound,
     saveLayout: (l) => update({ touchLayout: l }),
-  });
+    // a mouse clicked on the touch controls (a phone or tablet with a mouse plugged in): the mouse
+    // plays. The one-player controls hide until the next touch (unless set to Always).
+    mouse: () => {
+      if (app.state !== 'game' || menuOpen() || !app.engine || app.saver) return;
+      if (app.touch.active && settings.touchControls !== 'on') app.touch.setActive(false);
+      lockMouse(app.engine.canvas);
+    },
+  };
+  app.touch = new TouchControls(host, touchHooks);
+  app.touchSeats = new TouchSeats(host, touchHooks);
   app.editTouchLayout = () => app.touch.edit(() => app.menu.render());
   addEventListener('resize', () => app.menu.fit());
   app.index = await loadIndex();
@@ -406,16 +449,22 @@ async function boot() {
           .then(() => (rm.more ? addMusic(eng, rm.more) : eng.command('fs_flush')));
       });
     }
+    if ('lqMusic' in patch) sharewareMusic(app.engine);
     if (Object.keys(patch).every((k) => k.startsWith('crt'))) return;  // (the CRT filter: crt.js, no config to rerun)
     clearTimeout(pending);
     pending = setTimeout(() => {
-      if (app.engine && app.state === 'game') app.engine.command(engineConfig(settings, { seats: app.game?.seats || [], gameColours: !!app.game?.teamGame, tf: app.game?.game === 'tf' }).split('\n').filter((l) => !l.startsWith('qw_bot_nav_autogen')).join(';'));   // (the game's own nav setting stays)
+      if (!app.engine) return;
+      const cfg = engineConfig(settings, { seats: app.game?.seats || [], gameColours: !!app.game?.teamGame, tf: app.game?.game === 'tf' }).split('\n');
+      if (app.state === 'game') app.engine.command(cfg.filter((l) => !GAME_SETUP.test(l)).join(';'));   // (the game's own setup stays: an online host's server, its nav...)
+      // the title's demos: the sound volumes too (the menus over it are where they are set)
+      else if (app.state === 'title') app.engine.command(cfg.filter((l) => /^(volume|bgmvolume) /.test(l)).join(';'));
     }, 150);
   });
   app.menu.fit();
   requestAnimationFrame(padLoop);
   await toTitle();
   initFavicon(app);            // (Quake's face, now the shareware is here)
+  app.S.fromLink();            // ?join=CODE: straight into that room
 }
 
 boot().catch((e) => {

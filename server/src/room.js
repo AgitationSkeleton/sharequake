@@ -4,10 +4,11 @@
 //    start). From the page:
 //      hello {name, token, password}   first, always
 //      chat {text}  ping {t}  leave {}  rejoin {}   (rejoin: into the game under way again)
+//      ready {ready}   profile {name, top, bottom}   (Options changed in the room: the player list follows)
 //      settings {name, mode, game, ep, map, bots, botSkill, fraglimit, timelimit, autohop, weaponsStay, coop, coopEp, skill}   (the host)
 //      access {access, password}  kick {member}  start {}  ended {}                     (the host)
 //    From the room:
-//      welcome {you, room}  room {room}  chat {from, name, text}  joined {name}  left {name}
+//      welcome {you, room}  room {room}  chat {from, name, text}  joined {name}  left {name}  renamed {member, from, name}
 //      start {resource, restart}   a game: the host's engine serves it, everyone connects to it
 //      ended {}  host {member, name}  pong {t}  error {reason}  kicked {}
 //    Close codes: 4001 password, 4002 full, 4003 kicked, 4008 no hello in time.
@@ -37,7 +38,8 @@ const MAX_MEMBERS = 16;
 const HELLO_MS = 10000;
 const REPORT_MS = 15000;
 const MAX_FRAME = 4096;          // a Quake packet is under 1450 bytes; offers fit too
-const FRAMES_PER_S = 600;        // per broker socket (a client sends ~70 a second, a host that per client)
+const FRAMES_PER_S = 600;        // per broker socket and client (a client sends up to 150 a second: cl_netfps;
+                                 // the host's one socket answers every client's, so its limit is this per client)
 const MODES = new Set(['dm', 'team', 'tf', 'coop']);
 const ACCESS_NAMES = { public: 'public', password: 'with a password', invite: 'invite only' };
 const SETTINGS_LOG_MS = 10000;   // settings go to the owner's log once they have settled this long
@@ -201,6 +203,7 @@ export class Room extends DurableObject {
     if (this.members.size >= MAX_MEMBERS) { m.ws.close(4002, 'full'); return; }
     m.name = this.uniqueName(cleanName(msg.name, 15) || 'Player');
     m.token = typeof msg.token === 'string' ? msg.token.slice(0, 64) : hex(16);
+    this.colours(m, msg);
     this.members.set(m.id, m);
     if (!r.hostId || !this.members.has(r.hostId)) r.hostId = m.id;
     if (!r.announced) {
@@ -217,8 +220,14 @@ export class Room extends DurableObject {
     if (r.inGame) this.send(m, { type: 'start', resource: `${r.code}-${r.key}`, settings: r.settings, host: r.hostId, dropin: true });
   }
 
-  uniqueName(name) {
-    const taken = new Set([...this.members.values()].map((x) => x.name?.toLowerCase()));
+  /** A member's shirt and pants (Quake's colours 0-13): the lobby's player list draws them. */
+  colours(m, msg) {
+    if (Number.isInteger(msg.top) && msg.top >= 0 && msg.top <= 13) m.top = msg.top;
+    if (Number.isInteger(msg.bottom) && msg.bottom >= 0 && msg.bottom <= 13) m.bottom = msg.bottom;
+  }
+
+  uniqueName(name, self = null) {
+    const taken = new Set([...this.members.values()].filter((x) => x !== self).map((x) => x.name?.toLowerCase()));
     let n = name, i = 2;
     while (taken.has(n.toLowerCase())) n = `${name.slice(0, 12)}-${i++}`;
     return n;
@@ -235,6 +244,18 @@ export class Room extends DurableObject {
         return;
       }
       case 'leave': return m.ws.close(1000, 'left');
+      case 'ready': {
+        m.ready = !!msg.ready;
+        return this.changed();
+      }
+      case 'profile': {                // Options in the room: a new name or colours
+        const name = cleanName(msg.name, 15);
+        const before = m.name;
+        if (name && name !== m.name) m.name = this.uniqueName(name, m);
+        this.colours(m, msg);
+        if (m.name !== before) this.broadcast({ type: 'renamed', member: m.id, from: before, name: m.name });
+        return this.changed();
+      }
       case 'settings': {
         if (!isHost || r.inGame) return;
         const s = r.settings;
@@ -290,6 +311,7 @@ export class Room extends DurableObject {
     r.key = hex(4);
     if (!restart) {
       r.games = (r.games || 0) + 1;
+      for (const x of this.members.values()) x.ready = false;     // (the next game: everyone says so again)
       const names = [...this.members.values()].map((x) => plain(x.name));
       const s = r.settings;
       discord(this.env, this.ctx, `\u{25B6}\u{FE0F} **Game started** in ${plain(r.name)}: ${names.length} ${names.length === 1 ? 'player' : 'players'} (${names.join(', ')})${s.mode !== 'coop' && s.bots ? ' + bots' : ''}, ${gameText(gameOf(s))}`);
@@ -350,7 +372,7 @@ export class Room extends DurableObject {
     this.host = ws;
     ws.send(frame(ICE.GREETING, 0xffff, resource));
     for (const [cl, c] of this.clients) this.assign(cl, c);
-    const limit = this.limiter();
+    const limit = this.limiter(() => Math.max(1, this.clients.size));
     binary(ws, (d) => {
       if (d.byteLength < 3 || d.byteLength > MAX_FRAME || !limit()) return;
       if (d[0] === 6) return;                         // SERVERINFO: nothing to advertise to
@@ -398,12 +420,12 @@ export class Room extends DurableObject {
     try { ws.send(client); } catch { /* gone */ }
   }
 
-  limiter() {
+  limiter(per = () => 1) {
     let n = 0, t0 = Date.now();
     return () => {
       const now = Date.now();
       if (now - t0 >= 1000) { n = 0; t0 = now; }
-      return ++n <= FRAMES_PER_S;
+      return ++n <= FRAMES_PER_S * per();
     };
   }
 
@@ -412,7 +434,7 @@ export class Room extends DurableObject {
     const r = this.room;
     return {
       code: r.code, name: r.name, access: r.access, inGame: r.inGame, host: r.hostId, settings: r.settings,
-      members: [...this.members.values()].map((m) => ({ id: m.id, name: m.name })),
+      members: [...this.members.values()].map((m) => ({ id: m.id, name: m.name, ready: m.id === r.hostId || !!m.ready, top: m.top ?? null, bottom: m.bottom ?? null })),
     };
   }
 

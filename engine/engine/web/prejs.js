@@ -173,6 +173,8 @@ Module['fileNames'] = function() { return Object.keys(FTEH.f); };
 // [sharequake] add a file while the game runs (a map fetched when a level change asked for it)
 Module['addFile'] = function(name, ab) { var b = FTEH.h[_emscriptenfte_buf_createfromarraybuf(ab)]; b.n = name; FTEH.f[name] = b; };
 Module['hasFile'] = function(name) { return !!FTEH.f[name]; };
+// [sharequake] take one out again (the shell's Shareware music turned off): its name goes, open readers keep it
+Module['removeFile'] = function(name) { var f = FTEH.f[name]; if (!f) return false; delete FTEH.f[name]; f.n = null; _emscriptenfte_buf_release(f.h); return true; };
 // [sharequake] stop this engine for good: its frame loop, its listeners and its audio, so the next
 // game can start a fresh instance on a fresh canvas (src/engine/engine.js)
 Module['stop'] = function() {
@@ -189,5 +191,6 @@ Module['stop'] = function() {
 	try { if (typeof AL !== 'undefined' && AL.contexts) for (var c in AL.contexts) { var x = AL.contexts[c]; if (x && x.audioCtx && x.audioCtx.state !== 'closed') x.audioCtx.close(); } } catch (e) {}
 	try { if (FTEC.decodectx) FTEC.decodectx.close(); } catch (e) {}
 	try { if (FTEC.wakelock) FTEC.wakelock.release(); } catch (e) {}
+	try { if (FTEC.bgworker) { FTEC.bgworker.terminate(); FTEC.bgworker = null; } } catch (e) {}
 	try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
 };

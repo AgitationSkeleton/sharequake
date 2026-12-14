@@ -706,7 +706,7 @@ static shader_t *GL_ChooseSkin(galiasinfo_t *inf, model_t *model, int surfnum, e
 			if (e->playerindex >= 0 && e->playerindex <= MAX_CLIENTS)
 			{
 				//heads don't get skinned, only players (and weaponless players), they do still get recoloured.
-				if (model==cl.model_precache[cl_playerindex]
+				if (model==cl.model_precache[cl_playerindex] || (model && model==cl_qplayermodel)	//[sharequake] id's model for a skin (skin.c)
 #ifdef HAVE_LEGACY
 					|| model==cl.model_precache_vwep[0]
 #endif

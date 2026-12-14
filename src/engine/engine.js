@@ -34,7 +34,9 @@ export class Engine {
    *                                             game has not got: true if the shell fetches it
    *                                             (addFile) and reruns cmd
    * @param {boolean} [o.relay]                  online: the room server relays the game over the
-   *                                             broker's WebSocket instead of WebRTC (ftejslib.js)
+   *                                             broker's WebSocket instead of WebRTC (ftejslib.js),
+   *                                             and the game keeps running while the page is hidden
+   *                                             (others play on it: a host's server, a client's place)
    */
   static async start(o) {
     const module = await compile();
@@ -62,6 +64,7 @@ export class Engine {
       printErr: log,
       setStatus: () => {},
       relay: !!o.relay,
+      background: !!o.relay,       // (online: the game goes on in a hidden page, ftejslib.js FTEC.next)
       needMap: o.needMap,
       close: () => { eng.stop(); o.onQuit?.(); },          // (FTE's quit: instead of closing the window)
       instantiateWasm(imports, receive) {
@@ -77,9 +80,13 @@ export class Engine {
 
   /** The touch controls' swipe look: degrees onto the view (yaw + right, pitch + down). */
   touchLook(yaw, pitch) { if (this.running) this.mod._sharequake_touch_look?.(yaw, pitch); }
+  /** The same for a splitscreen seat (touch splitscreen: src/input/touchseats.js). */
+  seatTouchLook(seat, yaw, pitch) { if (this.running) this.mod._sharequake_seat_touch_look?.(seat, yaw, pitch); }
 
   /** Add a file while the game runs (a map fetched as a level change reached it). */
   addFile(path, bytes) { if (this.running && !this.mod.hasFile(path)) this.mod.addFile(path, bytes); }
+  /** Take a file out while the game runs (music turned off); fs_flush makes the engine see it gone. */
+  removeFile(path) { if (this.running && this.mod.hasFile(path)) this.mod.removeFile?.(path); }
 
   /** While the shell's menu is open, the engine leaves keys, mouse and touch alone. */
   set inputOff(on) { if (this.mod) this.mod.inputOff = !!on; }

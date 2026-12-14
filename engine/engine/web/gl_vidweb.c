@@ -802,6 +802,13 @@ EMSCRIPTEN_KEEPALIVE float sharequake_seat_angle(int seat, int axis)
 		return 0;
 	return cl.playerview[seat].viewangles[axis];
 }
+//[sharequake] the touch controls' swipe look for a splitscreen seat (touch splitscreen: src/input/touchseats.js;
+//in_generic.c SQ_TouchLook): degrees onto that seat's view, yaw + right, pitch + down
+EMSCRIPTEN_KEEPALIVE void sharequake_seat_touch_look(int seat, float yaw, float pitch)
+{
+	extern void SQ_TouchLook(int seat, float yaw, float pitch);
+	SQ_TouchLook(seat, yaw, pitch);
+}
 //[sharequake] splitscreen seats held black until their player is in (view.c), for tools/verify/split.py:
 //the frames held back so far, and 1 once the seat draws
 EMSCRIPTEN_KEEPALIVE int sharequake_seat_blanked(int seat)

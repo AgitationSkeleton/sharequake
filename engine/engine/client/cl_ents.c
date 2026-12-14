@@ -4626,6 +4626,7 @@ void CL_LinkPacketEntities (void)
 #endif
 			ent->topcolour    = cl.players[ent->playerindex].dtopcolor;
 			ent->bottomcolour = cl.players[ent->playerindex].dbottomcolor;
+			ent->model = Skin_PlayerModel(ent->model, ent->playerindex);	//[sharequake] a QuakeWorld skin: id's model (skin.c)
 		}
 
 		// set skin
@@ -5740,6 +5741,7 @@ void CL_LinkPlayers (void)
 		ent->playerindex = j;
 		ent->topcolour	  = info->dtopcolor;
 		ent->bottomcolour = info->dbottomcolor;
+		ent->model = Skin_PlayerModel(ent->model, j);	//[sharequake] a QuakeWorld skin: id's model (skin.c)
 #ifdef HEXEN2
 		ent->h2playerclass = info->h2playerclass;
 #endif

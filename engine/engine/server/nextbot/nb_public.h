@@ -9,6 +9,7 @@ struct client_s;
 void NB_Init(void);                                  /* SV_Init */
 void NB_Frame(void);                                 /* SV_Physics, before the bot usercmd loop */
 qboolean NB_OwnsClient(struct client_s *cl);         /* the stock DP_SV_BOTCLIENT loop skips these */
+qboolean NB_MakeRoomForHuman(void);                  /* SVC_DirectConnect: a bot leaves when the server is full */
 void NB_PreMapChange(void);                          /* SV_Map_f, before SV_SaveSpawnparms */
 void NB_MapLoaded(void);                             /* SV_SpawnServer, after the map has spawned */
 void NB_MapcycleOverride(char *level, int size);     /* game-code changelevel */

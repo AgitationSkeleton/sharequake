@@ -49,6 +49,9 @@ export class Session {
     this.chat = [];
     this.ws = new WebSocket(serverUrl().replace(/^http/, 'ws') + '/rooms/' + code);
     this.ws.onopen = () => this.send({ type: 'hello', name: who.name, token: token(), password: who.password || '' });
+    // a ping now and then: the room's socket says nothing during a game (the game goes through the
+    // engines' own sockets), and an idle socket can be closed on the way, which would end the game here
+    this.pinger = setInterval(() => this.send({ type: 'ping', t: Date.now() }), 25000);
     this.ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }

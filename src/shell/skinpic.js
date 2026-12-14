@@ -1,7 +1,9 @@
 // Skin pictures for the menus: each player skin drawn on progs/player.mdl (standing, three-quarter
 // view) by a small software rasterizer onto a 2D canvas, the way the game shows it:
 //   - the model and palette come from the pak the menus already use (the shareware's with the
-//     shareware look on, LibreQuake's base otherwise), so no id art is in the repository or builds
+//     shareware look on, LibreQuake's base otherwise), so no id art is in the repository or builds;
+//     a skin of its own (TF's, TRON's) is always drawn on id's model, as the game draws it (skin.c:
+//     QuakeWorld skins are painted for id's player.mdl), LibreQuake's only if the shareware is missing
 //   - 8-bit skins (the default one inside the model, TF's PCX) read their top-left corner texel for
 //     texel and get the player's shirt and pants colours (Quake's ranges 1 and 6, 16-31 / 96-111)
 //   - truecolour skins (the TRON TGA, skins.js) are mapped whole over the texture coordinates,
@@ -140,6 +142,13 @@ function translation(top, bottom) {
   return t;
 }
 
+/** The model a skin is drawn on: id's (the shareware's) for a skin of its own, else the look's. */
+async function modelOf(app, id, look) {
+  const fam = familyOf(app, id);
+  if (look || fam === '' || fam === null) return (await modelFor(app, look)).mdl;
+  try { return (await modelFor(app, true)).mdl; } catch { return (await modelFor(app, look)).mdl; }
+}
+
 /**
  * A skin as the rasterizer samples it: { w, h, rgb, glow (1 = unlit), whole }.
  * whole: mapped over the texture coordinates (truecolour); else texel for texel from the corner.
@@ -269,7 +278,7 @@ function picture(app, id, look, top, bottom, W, H) {
   const key = [look ? 1 : 0, id, coloured ? `${top}.${bottom}` : '', W, H].join('|');
   if (!pictures.has(key)) {
     const p = (async () => {
-      const { mdl } = await modelFor(app, look);
+      const mdl = await modelOf(app, id, look);
       const tex = await texture(app, id, look, top, bottom);
       const c = document.createElement('canvas');
       c.width = W; c.height = H;

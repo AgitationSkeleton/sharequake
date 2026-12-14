@@ -156,6 +156,20 @@ export function sharewarePak(index) {
   });
 }
 
+/**
+ * id's progs/player.mdl, out of the shareware's pak: the model QuakeWorld skins (TF's classes, the
+ * TRON skins) are painted for. LibreQuake's player.mdl lays its skin out differently, so in its games
+ * this goes along as progs/qplayer.mdl and the engine draws every player with a skin of their own on
+ * it (skin.c, Skin_PlayerModel); the default skin keeps LibreQuake's model. Null without the shareware.
+ */
+export function quakePlayer(index) {
+  return derived(`${index.packages.q1sw.member_sha1}-qplayer.mdl`, async () => {
+    const d = readPak(await sharewarePak(index)).get('progs/player.mdl');
+    if (!d) throw new Error('no progs/player.mdl in the shareware');
+    return d.slice().buffer;
+  }).catch(() => null);
+}
+
 /** The shareware look over another set: its art and sound only (pak.js). */
 export function overlay(index, keep) {
   return derived(`overlay2-${index.packages.q1sw.member_sha1}${keep ? '-' + keep.name : ''}.pak`,
@@ -248,6 +262,9 @@ export async function gameFiles(index, { game, maps = [], from = '', overlay: lo
   } else {
     files['id1/pak0.pak'] = fetchPinned(lq.base.sha1, siteUrl(lq.base.url));
     if (look) files['id1/pak1.pak'] = overlay(index);
+    // id's player model for players with a QuakeWorld skin (quakePlayer). Not in TF: its own
+    // player.mdl is id's (the same texture layout, its class skins added)
+    if (game !== 'tf') { const q = await quakePlayer(index); if (q) files['id1/progs/qplayer.mdl'] = q; }
   }
 
   if (game === 'librequake') {

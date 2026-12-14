@@ -10,7 +10,11 @@ export function initCrt(app) {
   let last = null, lastEng = null;
   const crt = {};
   crt.apply = () => {
-    const cfg = crtConfig(settings);
+    let cfg = crtConfig(settings);
+    // touch splitscreen's Facing layout (src/input/touchseats.js): the same pass turns player 2's
+    // view round, with or without the filter
+    const facing = app.touchSeats?.facing ? 2 : 0;
+    if (facing) cfg = { ...(cfg || { scan: 0, curve: null, mask: 0, glow: 0 }), facing };
     const eng = app.engine;
     // (any setting change comes here: only a change to the filter reaches the engine)
     const key = JSON.stringify(cfg);

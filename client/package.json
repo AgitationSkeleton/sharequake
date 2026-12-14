@@ -1,7 +1,7 @@
 {
   "name": "sharequake",
   "productName": "ShareQuake",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "ShareQuake for desktop: Quake shareware, LibreQuake, bots, splitscreen and Team Fortress with no browser, updating itself from GitHub Releases.",
   "author": "Vio",
   "license": "GPL-3.0-or-later",

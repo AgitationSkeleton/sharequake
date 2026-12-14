@@ -81,7 +81,10 @@ co-op, team games and games with cheats don't count.
   Games run on the host's browser; the room server only connects players.
 - **Modes:** deathmatch, team deathmatch, Team Fortress and co-op.
 - **Splitscreen:** 2 to 4 players on one screen, versus (deathmatch or Team Fortress, with bots)
-  or co-op. Each player picks keyboard and mouse or a gamepad.
+  or co-op. Each player picks keyboard and mouse, a gamepad or, on a touch screen, Touch: a set
+  of touch controls on their own part of the screen. Two players on one phone or tablet can sit
+  Facing each other (player 2's view and controls turned round, as ePSXe for Android had) or
+  play the Same way.
 - **Skins:** the nine Team Fortress class skins and Vio's TRON skins, each shown beside its
   name in Options.
 
@@ -136,7 +139,8 @@ Touch controls).
   the left thumb lands, swipe to look on the right, fire that looks while dragged, jump and
   next-weapon buttons.
 - **Gamepad:** sticks move and look, RT fires, A or LT jumps, B swims down, LB/X and RB/Y change
-  weapon, Back shows scores, Start opens the menu.
+  weapon, Back shows scores, Start opens the menu. The Android app takes Bluetooth and USB pads,
+  and a keyboard and mouse plugged in.
 
 ## Building
 

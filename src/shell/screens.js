@@ -1,10 +1,12 @@
 // The shell's screens (menu.js items). Simple, like Quakespasm's menus: a few clear choices, the
 // rest fixed in sharequake.cfg (src/engine/config.js).
 
-import { settings, ACTIONS, TF_ACTIONS, QUAKE_ONLY, PAD_ACTIONS, COLOURS, CROSSHAIR_STYLES, CROSSHAIR_COLOURS, bindingsOf } from './settings.js';
+import { settings, onSettings, ACTIONS, TF_ACTIONS, QUAKE_ONLY, PAD_ACTIONS, COLOURS, CROSSHAIR_STYLES, CROSSHAIR_COLOURS, bindingsOf } from './settings.js';
 import { crosshairIcon } from './crosshair.js';
 import { listSaves, getSave, putSave, SLOTS } from '../storage/saves.js';
-import { Session, makeRoom, listRooms, brokerUrl } from '../online/session.js';
+import { Session, makeRoom, listRooms, brokerUrl, serverUrl } from '../online/session.js';
+import { lobbyScreen, findGameScreen, ROOM_MAX } from './lobby.js';
+import { native, SITE } from '../offline/native.js';
 import { scoresScreen } from './screens-scores.js';
 import { crtItems } from './crt.js';
 import { skinIcon } from './skinpic.js';
@@ -250,8 +252,10 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
 
   // ---- splitscreen ----
   const split = { players: 2, kind: 'dm', coop: 'shareware', coopEp: 'e1' };
-  // each seat's controller (settings.seats: 'kbm' or 'padN', N the browser's gamepad index; config.js
-  // gives the engine the mapping), as ShareDoom's splitscreen
+  // each seat's controller (settings.seats: 'kbm', 'padN', N the browser's gamepad index, or 'touch':
+  // its own touch controls on its part of the screen, src/input/touchseats.js; config.js gives the
+  // engine the mapping), as ShareDoom's splitscreen. Keyboard + mouse is offered everywhere (a phone
+  // or tablet can have them plugged in); Touch on touch screens.
   const seatPlayers = (n) => Array.from({ length: n }, (_, i) => ({
     name: i ? `${settings.playerName}-${i + 1}` : settings.playerName,
     topColor: (settings.topColor + i * 4) % 14, bottomColor: (settings.bottomColor + i * 4) % 14, skin: settings.skin,
@@ -261,20 +265,31 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
   const padLabel = (k) => `Gamepad ${k + 1}${connectedPads().some((p) => p.index === k) ? '' : ' (none)'}`;
   const seatProblem = (n) => {
     const d = settings.seats.slice(0, n);
-    return d.some((x, i) => d.indexOf(x) !== i) ? 'Two players have the same controller. Give every player their own.' : null;
+    return d.some((x, i) => x !== 'touch' && d.indexOf(x) !== i) ? 'Two players have the same controller. Give every player their own.' : null;
+  };
+  const touchScreen = () => navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches;
+  const seatOptions = (i) => [['kbm', 'Keyboard + mouse'], ...[0, 1, 2, 3].map((k) => [`pad${k}`, padLabel(k)]),
+    ...(touchScreen() || settings.seats[i] === 'touch' ? [['touch', 'Touch screen']] : [])];   // (ShareDoom's labels: Touch screen, Seats)
+  // a touch screen with no pad and the controllers never changed: both players on Touch to begin with
+  const touchDefaults = () => {
+    if (touchScreen() && !connectedPads().length && settings.seats.join() === 'kbm,pad0,pad1,pad2') update({ seats: ['touch', 'touch', 'pad0', 'pad1'] });
   };
   // (a pad plugged in or out while the screen is up: its "(none)" comes and goes)
   for (const ev of ['gamepadconnected', 'gamepaddisconnected']) {
     window.addEventListener(ev, () => { if (app.menu.screen?.title === 'Splitscreen' && !app.menu.popup) app.menu.render(); });
   }
-  S.split = () => ({
+  S.split = () => (touchDefaults(), {
     title: 'Splitscreen',
     items: () => [
       { type: 'choice', label: 'Players', options: [[2, '2'], [3, '3'], [4, '4']], get: () => split.players, set: (v) => { split.players = v; app.menu.render(); } },
       ...Array.from({ length: split.players }, (_, i) => ({
-        type: 'choice', label: `Player ${i + 1}`, options: [['kbm', 'Keyboard + mouse'], ...[0, 1, 2, 3].map((k) => [`pad${k}`, padLabel(k)])],
-        get: () => settings.seats[i], set: (v) => { const d = [...settings.seats]; d[i] = v; update({ seats: d }); },
+        type: 'choice', label: `Player ${i + 1}`, options: seatOptions(i),
+        get: () => settings.seats[i], set: (v) => { const d = [...settings.seats]; d[i] = v; update({ seats: d }); app.menu.render(); },
       })),
+      // two players on one touch screen: face each other from either end (player 2 turned round), or not
+      ...(split.players === 2 && settings.seats.slice(0, 2).includes('touch') ? [
+        { type: 'choice', label: 'Seats', options: [['facing', 'Facing'], ['same', 'Same way']], get: () => settings.splitLayout,
+          set: (v) => update({ splitLayout: v }), hint: 'Facing: player 2 plays from the far end' }] : []),
       { type: 'choice', label: 'Play', options: [['dm', 'Deathmatch'], ['tf', 'Team Fortress'], ['coop', 'Co-op']], get: () => split.kind, set: (v) => { split.kind = v; app.menu.render(); } },
       { type: 'gap' },
       ...(split.kind === 'coop' ? [
@@ -302,15 +317,31 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
   }
 
   // ---- multiplayer: ShareDoom's (Host a game, Join by code, Find game, Splitscreen) ----
+  //   ?join=CODE   a room's link: on page load, straight into that room (asks for its password
+  //                if it has one); the address shows it while the page is in a room (not in the apps)
   const ACCESS = [['public', 'Public'], ['password', 'Password'], ['invite', 'Invite only']];
-  const host = { name: `${settings.playerName}'s room`, access: 'public', password: '', status: '' };
+  const HOST_KEY = 'sharequake:host';
+  const loadHost = () => { try { return JSON.parse(localStorage.getItem(HOST_KEY) || '{}') || {}; } catch { return {}; } };
+  const savedHost = loadHost();
+  const host = {
+    name: typeof savedHost.name === 'string' && savedHost.name ? savedHost.name.slice(0, 24) : `${settings.playerName}'s room`,
+    access: ACCESS.some(([a]) => a === savedHost.access) ? savedHost.access : 'public',
+    password: '', status: '',
+  };
+  // the host's last game: a new room starts with it (sent once the room lets us in)
+  const saveHost = (patch) => { try { localStorage.setItem(HOST_KEY, JSON.stringify({ ...loadHost(), ...patch })); } catch { /* private window */ } };
   const P = (text, color) => ({ type: 'para', text, center: true, ...(color ? { color } : {}) });
-  S.multiplayer = () => ({
+  const setStatus = (t) => { host.status = t || ''; app.menu.render(); };
+  const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
+  const cleanCode = (v) => String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 6);
+  const PARAMS = new URLSearchParams(location.search);
+  let multiplayerScreen = null;
+  S.multiplayer = () => (multiplayerScreen = {
     title: 'Multiplayer',
     items: [
       { type: 'action', label: 'Host a game', run: () => { host.status = ''; go(S.host()); } },
       { type: 'action', label: 'Join by code', run: () => { host.status = ''; go(S.join()); } },
-      { type: 'action', label: 'Find game', run: () => findGames() },
+      { type: 'action', label: 'Find game', run: () => { host.status = ''; go(findGameScreen(finder)); } },
       { type: 'action', label: 'Splitscreen', run: () => go(S.split()) },
     ],
   });
@@ -331,51 +362,170 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     return {
       title: 'Join by Code',
       items: () => [
-        { type: 'text', label: 'Room code', max: 6, get: () => j.code, set: (v) => { j.code = v.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 6); } },
+        { type: 'text', label: 'Room code', max: 6, get: () => j.code, set: (v) => { j.code = cleanCode(v); } },
         { type: 'text', label: 'Password', max: 16, get: () => j.password, set: (v) => { j.password = v; } },
-        { type: 'action', label: 'Join', run: () => (j.code.length === 6 ? joinRoom(j.code, j.password) : (host.status = 'A room code has six letters.', app.menu.render())) },
+        { type: 'action', label: 'Join', run: () => joinCode(j.code, j.password) },
         { type: 'gap' },
         P(host.status || 'Enter the six-letter code from the host.', host.status ? 'red' : 'gray'),
       ],
     };
   };
+  const passwordScreen = (code) => {
+    const j = { password: '' };
+    return {
+      title: 'Password',
+      items: () => [
+        P(`Room ${code} needs a password.`, 'gray'),
+        { type: 'text', label: 'Password', max: 16, get: () => j.password, set: (v) => { j.password = v; } },
+        { type: 'action', label: 'Join', run: () => joinRoom(code, j.password) },
+        ...(host.status ? [P(host.status, 'red')] : []),
+      ],
+    };
+  };
+  const finder = {
+    app, list: () => listRooms(), join: (code, pw) => joinCode(code, pw), passwordScreen, status: () => host.status,
+    mapTitle: (m) => mapTitle(m), cleanCode,
+  };
   async function hostRoom() {
-    try { joinRoom(await makeRoom({ name: host.name, access: host.access, password: host.password }), host.password); }
-    catch (e) { host.status = e.message; app.menu.render(); }
+    if (host.access === 'password' && !host.password) return setStatus('Set a password, or choose another privacy.');
+    saveHost({ name: host.name, access: host.access });
+    setStatus('Making the room...');
+    try {
+      const code = await makeRoom({ name: host.name, access: host.access, password: host.password });
+      host.status = '';
+      joinRoom(code, host.password, { made: true });
+    } catch (e) { setStatus(e.message); }
   }
-  async function findGames() {
-    const rooms = await listRooms().catch(() => []);
-    go({
-      title: 'Find Game',
-      items: rooms.length ? rooms.map((r) => ({
-        type: 'action', label: r.name, value: `${r.players}/${r.maxPlayers}${r.access === 'password' ? ' *' : ''}`,
-        run: () => joinRoom(r.code, ''),
-      })) : [P('No public rooms right now.', 'gray')],
-    });
+  /** A code typed, picked or from a link: is there such a room, and does it want a password? */
+  async function joinCode(code, password) {
+    code = cleanCode(code);
+    if (!CODE_RE.test(code)) return setStatus('A room code has six letters and digits.');
+    setStatus('Joining...');
+    let info = null;
+    try { info = await (await fetch(serverUrl() + '/rooms/' + code)).json(); } catch { /* the server did not answer */ }
+    if (!info) return setStatus('The room server did not answer.');
+    if (info.exists === false) return setStatus(`No room ${code}: it may have closed.`);
+    if (info.members >= ROOM_MAX) return setStatus('That room is full.');
+    host.status = '';
+    if (info.access === 'password' && !password) return go(passwordScreen(code));
+    joinRoom(code, password);
   }
 
   /** Into a room: its lobby screen, and its games as they start. */
-  function joinRoom(code, password) {
+  function joinRoom(code, password, { made = false } = {}) {
     app.session?.leave();
+    let first = true;
     const s = (app.session = new Session(code, { name: settings.playerName, password }, {
-      room: () => { if (app.menu.screen?.room === s) app.menu.render(); },
-      chat: () => { if (app.menu.screen?.room === s) app.menu.render(); },
+      room: (r) => {
+        if (app.session !== s) return;
+        showAddress(r.code);
+        if (first && s.you != null) {
+          first = false;
+          // our colours for the player list; a room we made starts with our last game
+          s.send({ type: 'profile', top: settings.topColor, bottom: settings.bottomColor });
+          const last = loadHost().game;
+          if (made && s.isHost && last && typeof last === 'object') s.settings(last);
+        }
+        if (s.isHost) saveHost({ game: r.settings });
+        rerenderRoom(s);
+      },
+      chat: () => rerenderRoom(s),
       start: (m) => startRoomGame(s, m),
       ended: () => { if (app.session === s && app.state === 'game') backToRoom(s); },
       closed: (_, why) => {
         if (app.session !== s) return;
         app.session = null;
-        if (app.state === 'game') toTitle();
-        else app.menu.push({ title: 'Multiplayer', items: [P(why)] });
+        showAddress(null);
+        const message = { title: 'Room closed', items: [P(why)] };
+        if (app.state === 'game') toTitle().then(() => { app.menu.stack = [S.main(), multiplayerScreen || S.multiplayer()]; go(message); });
+        else { app.menu.stack = [S.main(), multiplayerScreen || S.multiplayer()]; go(message); }
       },
     }));
-    go(S.room(s));
+    // the room's other messages, for the lobby: a new name from someone's Options
+    s.ws.addEventListener('message', (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m?.type === 'renamed') s.note(`${m.from} is now ${m.name}`);
+    });
+    copied = false;
+    lobbyState.status = '';
+    lobbyState.access = null;
+    lobbyState.password = password || '';
+    showLobby();
   }
-
+  const rerenderRoom = (s) => { if (app.menu.screen?.room === s && !app.menu.popup) app.menu.render(); };
+  function showLobby() {
+    app.menu.stack = [S.main(), multiplayerScreen || S.multiplayer()];
+    go(lobbyScreenOf);
+  }
   async function backToRoom(s) {
     await toTitle();
-    if (app.session === s) go(S.room(s));
+    if (app.session === s) showLobby();
   }
+  /** Out of the room (Leave, the pause menu's Leave room): the address loses the code too. */
+  function leaveRoom() {
+    const s = app.session;
+    app.session = null;
+    showAddress(null);
+    s?.leave();
+  }
+
+  // The address bar shows the room's link (?join=CODE) while this page is in a room, so the address
+  // itself can be shared; gone again when it leaves. Not in the apps (no address bar).
+  function showAddress(code) {
+    if (!/^https?:$/.test(location.protocol) || native()) return;
+    const params = new URLSearchParams(location.search);
+    if (code) params.set('join', code);
+    else params.delete('join');
+    const q = params.toString();
+    const want = location.pathname + (q ? '?' + q : '') + location.hash;
+    if (want !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', want);
+  }
+  /** The room's invite link: the site's address (the apps: the website's) with ?join=CODE. */
+  function inviteLink(code) {
+    const u = new URL(/^https?:$/.test(location.protocol) && !native() ? location.href : SITE);
+    u.search = '';
+    u.hash = '';
+    u.searchParams.set('join', code);
+    // (a test page's own room server goes along; the real site's links never carry one)
+    if (PARAMS.get('server') && u.origin === location.origin) u.searchParams.set('server', PARAMS.get('server'));
+    return u.toString();
+  }
+  let copied = false;
+  async function copyLink() {
+    const s = app.session;
+    if (!s?.room) return;
+    const link = inviteLink(s.room.code);
+    app.lastInviteLink = link;              // (tests)
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+      s.note('Invite link copied.');
+    } catch {
+      s.note(link);                         // (no clipboard: the link in the chat, to copy by hand)
+    }
+    rerenderRoom(s);
+  }
+  /** ?join=CODE: into that room once the title is up (main.js boot). */
+  S.fromLink = () => {
+    const code = cleanCode(PARAMS.get('join'));
+    if (!code) return;
+    // (gone from the address until the room lets us in: showAddress puts it back then, and a
+    // refused join leaves a clean address)
+    showAddress(null);
+    app.menu.stack = [S.main()];
+    go(multiplayerScreen || S.multiplayer());
+    go(S.join());
+    joinCode(code, '');
+  };
+  // Options changed in a room (its Options button, or the pause menu's): the room's player list
+  // shows the new name and colours (the engine gets them from the config, main.js)
+  let profileTimer = 0;
+  onSettings((_, patch) => {
+    if (!app.session || !['playerName', 'topColor', 'bottomColor'].some((k) => k in patch)) return;
+    clearTimeout(profileTimer);
+    profileTimer = setTimeout(() => app.session?.send({ type: 'profile', name: settings.playerName, top: settings.topColor, bottom: settings.bottomColor }), 300);
+  });
 
   // ---- a room's game: the same choices as skirmish and co-op. The host's settings say which;
   // everyone works the game out from them the same way (roomPick), so a joiner loads what the host
@@ -420,52 +570,102 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     return startGame({ ...spec, relay: true, online: true });
   }
 
-  S.room = (s) => ({
-    room: s,
-    get title() { return s.room ? `Room ${s.code}` : 'Joining...'; },     // (read at every render)
-    items: () => {
-      const r = s.room;
-      if (!r) return [{ type: 'para', text: `Joining room ${s.code}...` }];
-      const st = r.settings, host = s.isHost;
-      const ro = !host || r.inGame;
-      const set = (k) => (v) => s.settings({ [k]: v });
-      const pick = roomPick(st);
-      return [
-        { type: 'info', lines: [r.name, `Code ${r.code}  -  ${r.access === 'public' ? 'anyone can join' : r.access === 'password' ? 'password' : 'invite only'}`], color: 'gold' },
-        { type: 'info', lines: r.members.map((m) => `${m.id === r.host ? '* ' : '  '}${m.name}${m.id === s.you ? ' (you)' : ''}`) },
-        { type: 'choice', label: 'Mode', readonly: ro, options: [['dm', 'Deathmatch'], ['team', 'Team deathmatch'], ['tf', 'Team Fortress'], ['coop', 'Co-op']], get: () => st.mode,
-          // (Team Fortress starts on its own maps; back from it, on the skirmish's default)
-          set: (v) => s.settings(v === 'tf' ? { mode: v, game: 'tf', ep: 'tf', map: CATALOG().tf.eps[0].maps[0], fraglimit: 0 }
-            : st.mode === 'tf' && v !== 'coop' ? { mode: v, game: 'shareware', ep: 'e1', map: 'e1m2' } : { mode: v }) },
-        ...(st.mode === 'coop' ? [
-          { type: 'choice', label: 'Game', readonly: ro, options: COOP_GAMES(), get: () => pick.game,
-            set: (v) => s.settings({ coop: v, coopEp: GAMES().find((g) => g.id === v)?.episodes[0]?.id || '' }) },
-          ...(pick.eps.length > 1 ? [{ type: 'dropdown', label: 'Episode', readonly: ro, options: pick.eps.map((e) => [e.id, e.name]), get: () => pick.ep.id, set: set('coopEp') }] : []),
-          { type: 'choice', label: 'Skill', readonly: ro, options: SKILLS, get: () => st.skill, set: set('skill') },
-        ] : [
-          { type: 'dropdown', label: 'Game', readonly: ro, options: pick.games.map((id) => [id, pick.cat[id].title]), get: () => pick.game,
-            set: (v) => { const e = pick.cat[v].eps[0]; s.settings({ game: v, ep: e.id, map: e.maps[0] }); } },
-          ...(pick.g.eps.length > 1 ? [{ type: 'dropdown', label: 'Episode', readonly: ro, options: pick.g.eps.map((e) => [e.id, e.name]), get: () => pick.ep.id,
-            set: (v) => s.settings({ ep: v, map: pick.g.eps.find((e) => e.id === v).maps[0] }) }] : []),
-          { type: 'dropdown', label: 'Map', readonly: ro, options: pick.ep.maps.map((m) => [m, mapTitle(m)]), get: () => pick.map, set: set('map') },
-          { type: 'slider', label: 'Bots', readonly: ro, min: 0, max: 15, get: () => st.bots, set: set('bots') },
-          { type: 'choice', label: 'Bot skill', readonly: ro, options: BOT_SKILL, get: () => st.botSkill, set: set('botSkill') },
-          { type: 'choice', label: st.mode === 'tf' ? 'Score limit' : 'Frag limit', readonly: ro, options: LIMITS, get: () => st.fraglimit, set: set('fraglimit') },
-          { type: 'choice', label: 'Time limit', readonly: ro, options: [[0, 'None'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min']], get: () => st.timelimit, set: set('timelimit') },
-          ...(st.mode !== 'tf' ? [{ type: 'toggle', label: 'Weapons stay', readonly: ro, get: () => !!st.weaponsStay, set: set('weaponsStay') }] : []),
-          { type: 'toggle', label: 'Autohop allowed', readonly: ro, get: () => !!st.autohop, set: set('autohop') },
-        ]),
-        { type: 'gap' },
-        ...s.chat.slice(-6).map((c) => ({ type: 'info', lines: [c.name ? `${c.name}: ${c.text}` : c.text], color: c.name ? null : 'gray' })),
-        { type: 'text', label: 'Say', get: () => '', set: () => {}, submit: (v) => s.say(v), max: 120 },
-        r.inGame ? { type: 'action', label: 'Join the game', run: () => s.send({ type: 'rejoin' }) }
-          : host ? { type: 'action', label: 'Start', run: () => s.start() }
-            : { type: 'info', lines: ['Waiting for the host to start'], color: 'gray' },
-        { type: 'action', label: 'Leave room', run: () => { app.session = null; s.leave(); app.menu.pop(); } },
-      ];
-    },
-    onBack: () => { app.session = null; s.leave(); },
+  // ---- the room's lobby (lobby.js: ShareDoom's boxes) ----
+  const lobbyState = { status: '' };
+  const LIMIT_TIMES = [[0, 'None'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min']];
+  const MODES = [['dm', 'Deathmatch'], ['team', 'Team deathmatch'], ['tf', 'Team Fortress'], ['coop', 'Co-op']];
+  // (the Game box is narrow: long names short in the row, whole in the list)
+  const GAME_SHORT = { shareware: 'Shareware', librequake: 'LibreQuake', curated: 'Curated', tf: 'TF' };
+  const epShort = (v, o) => (o && o[1].length <= 14 ? o[1] : String(v).toUpperCase());
+  /** The room's game, as the host edits it and everyone else reads it (readonly). */
+  function roomSettingItems(r, ro) {
+    const s = app.session, st = r.settings;
+    const set = (k) => (v) => s.settings({ [k]: v });
+    const pick = roomPick(st);
+    const dd = (label, options, get, setter, extra) => ({ type: 'dropdown', label, options, get, set: setter, readonly: ro, ...extra });
+    const items = [
+      // (Team Fortress starts on its own maps; back from it, on the skirmish's default)
+      dd('Mode', MODES, () => st.mode, (v) => s.settings(v === 'tf' ? { mode: v, game: 'tf', ep: 'tf', map: CATALOG().tf.eps[0].maps[0], fraglimit: 0 }
+        : st.mode === 'tf' && v !== 'coop' ? { mode: v, game: 'shareware', ep: 'e1', map: 'e1m2' } : { mode: v })),
+    ];
+    if (st.mode === 'coop') {
+      items.push(
+        dd('Game', COOP_GAMES(), () => pick.game, (v) => s.settings({ coop: v, coopEp: GAMES().find((g) => g.id === v)?.episodes[0]?.id || '' })),
+        ...(pick.eps.length > 1 ? [dd('Episode', pick.eps.map((e) => [e.id, e.name]), () => pick.ep.id, set('coopEp'), { short: epShort })] : []),
+        dd('Skill', SKILLS, () => st.skill, set('skill')),
+      );
+    } else {
+      items.push(
+        dd('Game', pick.games.map((id) => [id, pick.cat[id].title]), () => pick.game, (v) => { const e = pick.cat[v].eps[0]; s.settings({ game: v, ep: e.id, map: e.maps[0] }); },
+          { short: (v) => GAME_SHORT[v] || v }),
+        ...(pick.g.eps.length > 1 ? [dd('Episode', pick.g.eps.map((e) => [e.id, e.name]), () => pick.ep.id,
+          (v) => s.settings({ ep: v, map: pick.g.eps.find((e) => e.id === v).maps[0] }), { short: epShort })] : []),
+        dd('Map', pick.ep.maps.map((m) => [m, mapTitle(m)]), () => pick.map, set('map'), { short: (v) => v }),
+        dd('Bots', Array.from({ length: 16 }, (_, n) => [n, n ? String(n) : 'None']), () => st.bots, set('bots')),
+        dd('Bot skill', BOT_SKILL, () => st.botSkill, set('botSkill')),
+        dd(st.mode === 'tf' ? 'Score limit' : 'Frag limit', LIMITS, () => st.fraglimit, set('fraglimit')),
+        dd('Time limit', LIMIT_TIMES, () => st.timelimit, set('timelimit')),
+        ...(st.mode !== 'tf' ? [{ type: 'toggle', label: 'Weapons stay', readonly: ro, get: () => !!st.weaponsStay, set: set('weaponsStay') }] : []),
+        { type: 'toggle', label: 'Autohop allowed', readonly: ro, get: () => !!st.autohop, set: set('autohop') },
+      );
+    }
+    items.push({ type: 'heading', label: 'Room', left: true });
+    items.push(dd('Privacy', ACCESS, () => (s.isHost && lobbyState.access) || r.access, (v) => setAccess(v), { readonly: !s.isHost }));
+    if (s.isHost && ((lobbyState.access || r.access) === 'password')) {
+      items.push({ type: 'text', label: 'Password', max: 16, get: () => lobbyState.password || '', set: (v) => { lobbyState.password = v; setAccess('password'); } });
+    }
+    return items;
+  }
+  function setAccess(a) {
+    lobbyState.access = a;
+    if (a === 'password' && !lobbyState.password) { lobbyState.status = 'Type a password for the room.'; app.menu.render(); return; }
+    lobbyState.status = '';
+    app.session?.send({ type: 'access', access: a, password: a === 'password' ? lobbyState.password : undefined });
+    app.menu.render();
+  }
+  /** The Map box: the game and the level, from the room's settings. */
+  function roomMapLines(st) {
+    const pick = roomPick(st);
+    if (st.mode === 'coop') {
+      return [[COOP_GAMES().find(([g]) => g === pick.game)?.[1] || pick.game, 'gold'], [pick.ep?.name || '', null],
+        [`Co-op - ${SKILLS.find(([k]) => k === st.skill)?.[1] || ''}`, 'gray']];
+    }
+    const c = index.maps.find((x) => x.map === pick.map);
+    return [
+      ...(c && c.title !== pick.map ? [[c.title, 'gold'], [`${pick.map} - ${pick.cat[pick.game].title}`, null]]
+        : [[pick.map, 'gold'], [pick.cat[pick.game].title, null]]),
+      ...(c?.author ? [[`by ${c.author}${c.year ? ', ' + c.year : ''}`, 'gray']] : []),
+      [MODES.find(([m]) => m === st.mode)?.[1] || '', 'gray'],
+    ];
+  }
+  const startProblem = (r) => (r.members.some((m) => m.id !== r.host && !m.ready) ? 'Waiting for everyone to be ready.' : '');
+  const kickScreen = (m) => ({
+    title: 'Kick',
+    items: [
+      P(`Ask ${m.name} to leave the room?`),
+      { type: 'action', label: 'Kick', run: () => { app.session?.send({ type: 'kick', member: m.id }); app.menu.pop(); } },
+      { type: 'action', label: 'Cancel', run: () => app.menu.pop() },
+    ],
   });
+  const lobbyScreenOf = lobbyScreen({
+    app,
+    session: () => app.session,
+    settingItems: roomSettingItems,
+    mapLines: roomMapLines,
+    startProblem,
+    start: () => { const s = app.session; if (s?.room && !startProblem(s.room)) s.start(); },
+    ready: (on) => app.session?.send({ type: 'ready', ready: !!on }),
+    joinGame: () => app.session?.send({ type: 'rejoin' }),
+    options: () => go(S.options()),
+    leave: (pop) => { leaveRoom(); if (pop) app.menu.pop(); },
+    copyLink: () => copyLink(),
+    copied: () => copied,
+    kick: (m) => go(kickScreen(m)),
+    chat: (text) => app.session?.say(text),
+    status: () => lobbyState.status,
+    playing: () => app.state === 'game',
+  });
+  S.room = () => lobbyScreenOf;
 
   // ---- options: ShareDoom's (the player first, then Video, Sound, Controls) ----
   const opt = (label, key, extra) => ({ label, get: () => settings[key], set: (v) => update({ [key]: v }), ...extra });
@@ -480,6 +680,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     title: 'Options',
     items: () => [
       { type: 'text', ...opt('Player name', 'playerName'), max: 15 },
+      ...(app.session?.room ? [{ type: 'info', lines: ['In the room: everyone sees your new name and colours'], color: 'gray' }] : []),
       { type: 'dropdown', ...opt('Shirt colour', 'topColor'), options: COLOURS.map((c, i) => [i, c]), color: colourOf, disabled: teamColours() },
       { type: 'dropdown', ...opt('Pants colour', 'bottomColor'), options: COLOURS.map((c, i) => [i, c]), color: colourOf, disabled: teamColours() },
       ...(teamColours() ? [{ type: 'info', lines: ['Your team sets the colours in this game'], color: 'gray' }] : []),
@@ -668,7 +869,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       ] : []),
       ...(app.session ? [
         { type: 'action', label: app.session.isHost ? 'End the game' : 'Back to the room', run: () => { const s = app.session; if (s.isHost) s.ended(); backToRoom(s); } },
-        { type: 'action', label: 'Leave room', run: () => { const s = app.session; app.session = null; s.leave(); toTitle(); } },
+        { type: 'action', label: 'Leave room', run: () => { leaveRoom(); toTitle(); } },
       ] : [
         { type: 'action', label: 'Quit Game', run: () => toTitle() },
       ]),

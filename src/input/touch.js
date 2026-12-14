@@ -18,6 +18,11 @@
 // swipe-to-look on the right half (the finger's motion turns the view directly, through the
 // engine's sharequake_touch_look: no stick, no ramp), a fire button that looks as it is dragged,
 // a held jump button and a next-weapon button. See modern().
+//
+// Touch splitscreen (src/input/touchseats.js): one TouchControls per touch seat, each a whole set
+// of controls on its own layer over its seat's part of the screen (turned round for the Facing
+// layout), driving its own virtual pad, which config.js pins to that seat; weapon picks go to the
+// seat (FTE's p2 impulse ...) and swipe look to its view (sharequake_seat_touch_look).
 
 const VW = 480, VH = 320;
 const BOTTOM = VH - 44;                 // above the status bar
@@ -46,26 +51,31 @@ const WEAPONS = [
  * reports a level in play: Quake respawns and leaves intermissions with Fire, which works anywhere.
  */
 class QuakeTouchEngine {
-  constructor(command, look) { this.command = command; this.look = look; this.running = true; this.turnKick = 0; }
+  /** pad: the virtual pad (virtualpad.js); seat: a splitscreen seat (0..3) or null (one player). */
+  constructor(command, look, pad = virtualPad, seat = null) {
+    this.command = command; this.look = look; this.running = true; this.turnKick = 0;
+    this.pad = pad;
+    this.prefix = seat === null ? '' : `p${seat + 1} `;                // (FTE: a command for that seat)
+  }
   status() { return new Array(32).fill(0); }
-  touchActive(on) { if (on) virtualPad.start(); else virtualPad.stop(); }
+  touchActive(on) { if (on) this.pad.start(); else this.pad.stop(); }
   touchPress(what, arg) {
-    if (what === 2) this.command(`impulse ${WEAPONS[arg][2]}`);       // a weapon from the picker
-    else if (what === 3) virtualPad.tap(BUTTON.fire);                 // (an intermission tap)
-    else if (what === 4) this.command('impulse 10');                  // next weapon
+    if (what === 2) this.command(`${this.prefix}impulse ${WEAPONS[arg][2]}`);   // a weapon from the picker
+    else if (what === 3) this.pad.tap(BUTTON.fire);                   // (an intermission tap)
+    else if (what === 4) this.command(`${this.prefix}impulse 10`);    // next weapon
   }
   /** forward, side: Doom move units (TURBO = full); turn: Doom angleturn a tic (1500 = full). */
   touchAxes(forward, side, turn, fire) {
     const kick = this.turnKick;
     this.turnKick = 0;
-    virtualPad.axes(side / TURBO, -forward / TURBO, -(turn + kick) / 1500, 0);
-    virtualPad.button(BUTTON.fire, !!fire);
+    this.pad.axes(side / TURBO, -forward / TURBO, -(turn + kick) / 1500, 0);
+    this.pad.button(BUTTON.fire, !!fire);
   }
-  touchJump(on) { virtualPad.button(BUTTON.jump, on); }
+  touchJump(on) { this.pad.button(BUTTON.jump, on); }
   touchAddTurn(t) { this.turnKick += t; }                             // the direction wheel
   /** Swipe look (the Modern layout): degrees straight onto the view; yaw + right, pitch + down. */
   touchAddLook(yaw, pitch) { this.look?.(yaw, pitch); }
-  automap() { this.scores = !this.scores; virtualPad.button(BUTTON.scores, this.scores); }   // (the Map button: scores)
+  automap() { this.scores = !this.scores; this.pad.button(BUTTON.scores, this.scores); }   // (the Map button: scores)
   automapTouch() {}
 }
 
@@ -110,13 +120,17 @@ export class TouchControls {
    * @param {HTMLElement} host   the game area
    * @param {object} hooks { settings(), command(text), pic(name), smallText(s, opt), onMenu(), sound(name),
    *                         saveLayout(layout) }
+   * @param {object} [seat] touch splitscreen (touchseats.js): { seat (0..3), pad (its virtual pad),
+   *                         view() -> { x, y, w, h, turned }: its part of the host, in fractions }
    */
-  constructor(host, hooks) {
+  constructor(host, hooks, seat = null) {
     this.host = host;
-    this.eng = new QuakeTouchEngine((t) => hooks.command(t), (y, p) => hooks.look?.(y, p));
+    this.seat = seat ? seat.seat : null;
+    this.view = seat?.view;
+    this.eng = new QuakeTouchEngine((t) => hooks.command(t), (y, p) => hooks.look?.(y, p), seat?.pad, this.seat);
     this.hooks = { ...hooks, engine: () => this.eng };
     this.canvas = document.createElement('canvas');
-    this.canvas.className = 'touch-layer';
+    this.canvas.className = this.seat === null ? 'touch-layer' : 'touch-layer touch-seat';
     host.append(this.canvas);
     this.ctx = this.canvas.getContext('2d');
     this.touches = new Map();        // pointerId -> touch
@@ -137,6 +151,8 @@ export class TouchControls {
     c.addEventListener('pointerup', (e) => this.up(e), opt);
     c.addEventListener('pointercancel', (e) => this.up(e), opt);
     c.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.frame = this.frame.bind(this);
+    if (this.seat !== null) return;               // (a seat's controls: on for the whole game, no tilt: the device is shared)
     window.addEventListener('devicemotion', (e) => this.motion(e));
     // The layer ignores pointers until touch controls are on, so the first touch
     // is seen here, on the game area.
@@ -145,7 +161,6 @@ export class TouchControls {
       this.sawTouch = true;
       if (this.wanted()) this.setActive(true);
     }, { capture: true });
-    this.frame = this.frame.bind(this);
   }
 
   // ---- lifecycle -----------------------------------------------------------
@@ -168,6 +183,7 @@ export class TouchControls {
   }
 
   wanted() {
+    if (this.seat !== null) return true;          // (its player chose Touch)
     const mode = this.hooks.settings().touchControls;
     if (mode === 'on') return true;
     if (mode === 'off') return false;
@@ -176,7 +192,8 @@ export class TouchControls {
 
   setActive(on) {
     this.active = on;
-    document.body.classList.toggle('touch-active', on && this.running);
+    if (this.seat === null) document.body.classList.toggle('touch-active', on && this.running);
+    else this.canvas.classList.toggle('on', on && this.running);
     const eng = this.hooks.engine();
     if (eng) {
       eng.touchActive(on);
@@ -191,6 +208,7 @@ export class TouchControls {
   // ---- geometry ------------------------------------------------------------
 
   layout(force) {
+    if (this.seat !== null) this.place();
     const r = this.canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (!force && r.width === this.w && r.height === this.h && this.dpr === dpr && this.layoutKey === this.key()) return;
@@ -207,6 +225,18 @@ export class TouchControls {
       const [x, y] = custom[name] || [cx, cy];
       this.huds[name] = this.spot(name, x, y, size);
     }
+  }
+
+  /** A seat's layer over its part of the game area, turned round for Facing (seatviews.js). */
+  place() {
+    const v = this.view();
+    const k = `${v.x} ${v.y} ${v.w} ${v.h} ${v.turned}`;
+    if (this.placed === k) return;
+    this.placed = k;
+    const pc = (f) => `${f * 100}%`;
+    Object.assign(this.canvas.style, { inset: 'auto', left: pc(v.x), top: pc(v.y), width: pc(v.w), height: pc(v.h),
+      transform: v.turned ? 'rotate(180deg)' : '' });
+    this.turned = v.turned;
   }
 
   key() {
@@ -236,14 +266,18 @@ export class TouchControls {
 
   point(e) {
     const r = this.canvas.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    return this.turned ? [r.width - x, r.height - y] : [x, y];     // (a turned seat: its own way up)
   }
 
   down(e) {
-    if (e.pointerType === 'mouse') return;        // the mouse plays the normal way
+    // the mouse plays the normal way: a click on the layer goes to the game (keyboard + mouse on a
+    // touch screen: a phone or tablet with a mouse plugged in; main.js hooks.mouse)
+    if (e.pointerType === 'mouse') { this.hooks.mouse?.(); return; }
     e.preventDefault();
     if (!this.sawTouch) { this.sawTouch = true; if (this.running && !this.active && this.wanted()) this.setActive(true); }
     this.canvas.setPointerCapture?.(e.pointerId);
+    if (this.seat !== null && this.active) this.eng.pad.wake();   // (its seat's pad stays in use: virtualpad.js)
     const [x, y] = this.point(e);
     this.touches.set(e.pointerId, { id: e.pointerId, x, y, down: true, stateCount: 0, owner: null, startX: x, startY: y });
     if (this.editing) this.editDown(x, y);

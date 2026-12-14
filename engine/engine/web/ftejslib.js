@@ -128,16 +128,60 @@ mergeInto(LibraryManager.library,
 			}
 		},
 
+		//[sharequake] Module.background (online games): a hidden page (another tab, a minimised or
+		//covered window) gets no animation frames, and the game stopped with it: a host's server
+		//stopped answering and every client lost the game. Hidden, the frames come from a worker's
+		//timer instead (a page's own timers are throttled to one a second there; a worker's are not).
+		rafid:0,
+		bgworker:null,
+		bgwatch:false,
+		next : function()
+		{
+			if (Module['background'] && !FTEC.bgwatch)
+			{	//a frame already asked for when the page hides would never come: ask the worker instead
+				FTEC.bgwatch = true;
+				document.addEventListener('visibilitychange', function()
+				{
+					if (!FTEC.aborted && document.hidden && FTEC.rafid)
+					{
+						cancelAnimationFrame(FTEC.rafid);
+						FTEC.rafid = 0;
+						FTEC.next();
+					}
+				});
+			}
+			if (Module['background'] && document.hidden)
+			{
+				if (!FTEC.bgworker)
+				{
+					FTEC.bgworker = new Worker(URL.createObjectURL(new Blob(['onmessage = function(e) { setTimeout(function() { postMessage(0); }, e.data); };'], {type: 'text/javascript'})));
+					FTEC.bgworker.onmessage = function()
+					{
+						if (FTEC.aborted)
+						{
+							FTEC.bgworker.terminate();
+							FTEC.bgworker = null;
+							return;
+						}
+						FTEC.step(performance.now());
+					};
+				}
+				FTEC.bgworker.postMessage(13);	//(the server's tick, sv_mintic)
+			}
+			else if (FTEC.dovsync)
+				FTEC.rafid = window.requestAnimationFrame(FTEC.step);
+			else
+				setTimeout(FTEC.step, 0, performance.now());
+		},
+
 		step : function(timestamp)
 		{
+			FTEC.rafid = 0;
 			if (FTEC.aborted)
 				return;
 
 			//do this first in the hope that it'll make firefox a smidge smoother.
-			if (FTEC.dovsync)
-				window.requestAnimationFrame(FTEC.step);
-			else
-				setTimeout(FTEC.step, 0, performance.now());
+			FTEC.next();
 
 			if (FTEC.xrsession)
 				return;	//keep ticking, cos its safer. :\

@@ -24,7 +24,7 @@ let out = '';
 const serverLog = () => out;
 const STATE = path.join(os.tmpdir(), `sq-wrangler-${process.pid}`);
 // the owner's Discord log, caught here (DISCORD_WEBHOOK points at it; never the real one)
-const HOOK_PORT = PORT + 100;
+const HOOK_PORT = Number(process.env.HOOK_PORT || PORT + 100);
 const hooks = [];
 const hookServer = http.createServer((req, res) => { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { try { hooks.push(JSON.parse(b)); } catch { /* not ours */ } res.end(); }); });
 await new Promise((r) => hookServer.listen(HOOK_PORT, '127.0.0.1', r));
@@ -84,6 +84,35 @@ try {
   const list = await (await fetch(SERVER + '/lobbies')).json();
   ok(list.rooms.some((r) => r.code === made.code && r.players === 2 && r.game.map === 'ztndm3'), 'the master server lists the room');
 
+  // ---- the lobby's player list: ready, a new name and colours from Options ----
+  ok(wb.room.members[0].ready === true && wb.room.members[1].ready === false, 'the host is ready; the others not yet');
+  b.send(JSON.stringify({ type: 'ready', ready: true }));
+  ok(await until(() => ofType(a, 'room').find((m) => m.room.members.find((x) => x.id === wb.you)?.ready)), 'a member says it is ready: everyone sees it');
+  b.send(JSON.stringify({ type: 'profile', name: 'Bravo', top: 4, bottom: 13 }));
+  const ren = await until(() => ofType(a, 'renamed')[0]);
+  const prof = await until(() => ofType(a, 'room').find((m) => m.room.members.find((x) => x.id === wb.you)?.name === 'Bravo'));
+  ok(ren && ren.from === 'Alpha-2' && ren.name === 'Bravo' && prof && prof.room.members.find((x) => x.id === wb.you).top === 4, 'a new name and colours in the room: the player list follows');
+  b.send(JSON.stringify({ type: 'profile', name: 'alpha', top: 99 }));
+  const dup = await until(() => ofType(a, 'room').find((m) => m.room.members.find((x) => x.id === wb.you)?.name === 'alpha-2'));
+  ok(dup && dup.room.members.find((x) => x.id === wb.you).top === 4, 'a taken name gets a number; a bad colour is ignored');
+
+  // ---- bots never fill a room: 15 bots and 16 people still get in ----
+  const full = await (await fetch(SERVER + '/rooms', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Bots room' }) })).json();
+  const crowd = [];
+  for (let i = 0; i < 16; i++) {
+    const w = await open(`${WS}/rooms/${full.code}`);
+    w.send(JSON.stringify({ type: 'hello', name: 'P' + i, token: 'tb-' + i }));
+    await until(() => ofType(w, 'welcome')[0]);
+    if (i === 0) w.send(JSON.stringify({ type: 'settings', bots: 15 }));
+    crowd.push(w);
+  }
+  const last = crowd.at(-1);
+  ok(ofType(last, 'welcome')[0]?.room.settings.bots === 15 && ofType(last, 'welcome')[0]?.room.members.length === 16, 'a room with 15 bots takes 16 people (bots hold no place in the room)');
+  await sleep(300);
+  const fl = (await (await fetch(SERVER + '/lobbies')).json()).rooms.find((r) => r.code === full.code);
+  ok(fl && fl.players === 16 && fl.maxPlayers === 16 && fl.game.bots === 15, `Find game counts people only (${fl && fl.players}/${fl && fl.maxPlayers}, ${fl && fl.game.bots} bots)`);
+  for (const w of crowd) w.close();
+
   // ---- a game: the broker and the relay ----
   a.send(JSON.stringify({ type: 'start' }));
   const sa = await until(() => ofType(a, 'start')[0]);
@@ -91,7 +120,7 @@ try {
   const said = (re) => until(() => hooks.find((h) => re.test(h.content)), 3000);
   if (wrangler) {
     ok(await said(/Room created:\*\* Test room by Alpha \(public\)/), 'the owner\'s log: the room made, by its first member');
-    ok(await said(/Game started\*\* in Test room: 2 players \(Alpha, Alpha\\-2\) \+ bots, Team DM, ztndm3/), 'the owner\'s log: the game started, with its players and game');
+    ok(await said(/Game started\*\* in Test room: 2 players \(Alpha, alpha\\-2\) \+ bots, Team DM, ztndm3/), 'the owner\'s log: the game started, with its players (their names now) and game' + (hooks.some((h) => /Game started/.test(h.content)) ? '' : ': ' + hooks.map((h) => h.content).join(' / ')));
     ok(hooks.every((h) => h.username === 'ShareQuake server' && h.allowed_mentions?.parse?.length === 0), 'the log pings no one');
   }
   ok(sa && sb && sa.resource === sb.resource && /^[A-Z0-9]{6}-[0-9a-f]{8}$/.test(sa.resource), `start: everyone gets the game (${sa?.resource})`);

@@ -1638,6 +1638,8 @@ void	Skin_AllSkins_f (void);
 void	Skin_NextDownload (void);
 void Skin_FlushPlayers(void);
 void Skin_FlushAll(void);
+struct model_s *Skin_PlayerModel(struct model_s *model, int playerindex);	//[sharequake] skin.c
+extern struct model_s *cl_qplayermodel;
 
 #define RSSHOT_WIDTH 320
 #define RSSHOT_HEIGHT 200

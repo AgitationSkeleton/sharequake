@@ -13,6 +13,8 @@
 // Per pixel: 1 texture fetch (scanlines, curvature, mask), 2 with glow. Glow adds a few tiny passes
 // (the frame shrunk to about 60 rows, then blurred).
 
+import { facingMap } from '../input/seatviews.js';
+
 /** The options: [id, label] lists (Options > Video). */
 export const CRT_PRESETS = [['off', 'Off'], ['scan', 'Scanlines'], ['crt', 'CRT'], ['glow', 'CRT + glow']];
 export const CRT_LEVELS = [['off', 'Off'], ['low', 'Low'], ['med', 'Medium'], ['high', 'High']];
@@ -61,7 +63,8 @@ attribute vec2 a_pos;
 varying vec2 v_uv;
 void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
 
-// The picture. Defines: SCAN, CURVE, MASK (1 aperture grille, 2 slot mask), GLOW.
+// The picture. Defines: SCAN, CURVE, MASK (1 aperture grille, 2 slot mask), GLOW, FACING (touch
+// splitscreen's Facing layout, src/input/seatviews.js: player 2's part of the picture turned round).
 const FRAG = `
 // colours in mediump (twice as fast on many phone GPUs); positions need highp
 precision mediump float;
@@ -79,6 +82,8 @@ uniform HP vec3 u_edge;      // half picture in pixels (x, y); corner radius in 
 uniform HP float u_bevel;    // bevel width in pixels
 uniform float u_mask;        // mask strength
 uniform float u_glowAmt;
+uniform HP vec4 u_turnRect;  // FACING: where the turned seat is shown (x0, y0, x1, y1, top-down)
+uniform HP vec4 u_turnMap;   // FACING: its source is a - uv (xy); elsewhere uv + b (zw)
 varying HP vec2 v_uv;
 
 void main() {
@@ -92,11 +97,16 @@ void main() {
   HP float em = max(e.x, e.y);
   uv = clamp(uv, 0.0, 1.0);
 #endif
+  HP vec2 suv = uv;                            // (the screen's own place: scanlines stay put)
+#ifdef FACING
+  if (uv.x >= u_turnRect.x && uv.x < u_turnRect.z && uv.y >= u_turnRect.y && uv.y < u_turnRect.w) uv = u_turnMap.xy - uv;
+  else uv += u_turnMap.zw;
+#endif
   HP vec2 tc = vec2(uv.x, 1.0 - uv.y);         // (the frame's own rows: bottom-up)
   vec3 col = texture2D(u_src, tc).rgb;
 #ifdef SCAN
   // a beam per line, wider where it is brighter
-  float f = fract(uv.y * u_lines) - 0.5;
+  float f = fract(suv.y * u_lines) - 0.5;
   float w = mix(0.28, 0.46, dot(col, vec3(0.3, 0.59, 0.11)));
   float beam = clamp(1.0 - f * f / (8.0 * w * w), 0.0, 1.0);   // (1 - x^2/8)^4: a Gaussian without exp()
   beam *= beam; beam *= beam;
@@ -341,8 +351,10 @@ export function installCrt(mod) {
         gl.bindTexture(gl.TEXTURE_2D, b.tex);
       }
 
-      const key = `s${cfg.scan > 0 ? 1 : 0}c${cfg.curve ? 1 : 0}m${cfg.mask}g${glow ? 1 : 0}`;
-      const defs = (cfg.scan > 0 ? '#define SCAN\n' : '') + (cfg.curve ? '#define CURVE\n' : '') + `#define MASK ${cfg.mask}\n` + (glow ? '#define GLOW\n' : '');
+      const turn = cfg.facing ? facingMap(cfg.facing, W, H) : null;
+      const key = `s${cfg.scan > 0 ? 1 : 0}c${cfg.curve ? 1 : 0}m${cfg.mask}g${glow ? 1 : 0}f${turn ? 1 : 0}`;
+      const defs = (cfg.scan > 0 ? '#define SCAN\n' : '') + (cfg.curve ? '#define CURVE\n' : '') + `#define MASK ${cfg.mask}\n` + (glow ? '#define GLOW\n' : '')
+        + (turn ? '#define FACING\n' : '');
       const pr = prog(key, defs, FRAG);
       const u = pr.u;
       gl.useProgram(pr.p);
@@ -362,8 +374,9 @@ export function installCrt(mod) {
       }
       if (u.u_mask) gl.uniform1f(u.u_mask, 0.3);
       if (glow) { gl.uniform1i(u.u_glow, 1); gl.uniform1f(u.u_glowAmt, cfg.glow); }
+      if (turn) { gl.uniform4f(u.u_turnRect, ...turn.rect); gl.uniform4f(u.u_turnMap, ...turn.a, ...turn.b); }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      info.frames++; info.lines = LINES; info.w = W; info.h = H;
+      info.frames++; info.lines = LINES; info.w = W; info.h = H; info.facing = turn;
 
       // the engine's state back as it left it (its next frame draws offscreen again)
       gl.bindVertexArray(saved.vao);

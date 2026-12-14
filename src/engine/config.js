@@ -44,6 +44,14 @@ const FIXED = [
                                       // single-player level change spent minutes building one
 ];
 
+/**
+ * The game's own setup, set once at its start (the defaults above, then the game's command line):
+ * a settings change in a game reruns the config without these (main.js). Rerun, `sv_port_rtc ""`
+ * shut an online host's server, the room's broker told every client the host was gone and they all
+ * dropped; `pausable 1` let an online game pause again; the nav setting is the game's.
+ */
+export const GAME_SETUP = /^(sv_public|sv_port_rtc|net_ice_broker|pausable|cl_downloads|allow_download|qw_bot_nav_autogen)\b/;
+
 const quote = (s) => '"' + String(s).replace(/["\\;\n\r]/g, '') + '"';
 
 /**
@@ -79,7 +87,7 @@ export function engineConfig(s, { seats = [], gameColours = false, tf = false } 
   out.push(`volume ${(s.sfxVolume / 10).toFixed(2)}`, `bgmvolume ${(s.musicVolume / 10).toFixed(2)}`);
   out.push(`name ${quote(s.playerName)}`);
   if (!gameColours) out.push(`topcolor ${s.topColor}`, `bottomcolor ${s.bottomColor}`);
-  if (s.skin && !tf) out.push(`skin ${quote(s.skin)}`);          // (TF: the class sets the skin)
+  if (!tf) out.push(`skin ${quote(s.skin || '')}`);             // (TF: the class sets the skin; "": back to the default)
 
   // bindings: ours only (unbindall first, so FTE's and the game's defaults never surprise anyone);
   // Esc stays the shell's (main.js takes it before the engine sees it), ` stays the console
@@ -112,8 +120,8 @@ export function engineConfig(s, { seats = [], gameColours = false, tf = false } 
     'GP_LTHUMB', 'GP_RTHUMB', 'GP_DPAD_UP', 'GP_DPAD_DOWN', 'GP_DPAD_LEFT', 'GP_DPAD_RIGHT', 'GP_GUIDE']) {
     out.push(`bind ${k} ${quote(padBound[k] || 'sq_nop')}`);
   }
-  // splitscreen: each seat's controller from the Splitscreen screen (seat.device: 'kbm' or 'padN', N
-  // the browser's gamepad index): FTE's device id N plays seat N+1, so pad N gets its seat's id up
+  // splitscreen: each seat's controller from the Splitscreen screen (seat.device: 'kbm', 'touch' or
+  // 'padN', N the browser's gamepad index): FTE's device id N plays seat N+1, so pad N gets its seat's id up
   // front (no press needed). The browser's numbering seldom matches what the screen showed (a pad at
   // index 1 with none at 0, no pad listed before its first press, pads plugged in later), so a pad no
   // seat chose takes, on its first press, a seat whose own pad is missing or untouched; else it stays
@@ -125,6 +133,8 @@ export function engineConfig(s, { seats = [], gameColours = false, tf = false } 
     const kbm = dev.indexOf('kbm');
     out.push(`in_deviceids keyboard ${Math.max(kbm, 0)} kb0`, `in_deviceids mouse ${Math.max(kbm, 0)} m0`);
     dev.forEach((d, i) => { const m = /^pad([0-3])$/.exec(d); if (m) out.push(`in_deviceids gamepad ${i} gp${m[1]}`); });
+    // Touch: the seat's own touch controls drive a virtual pad of its own, at pad index 4 + seat (src/input/virtualpad.js seatPad)
+    dev.forEach((d, i) => { if (d === 'touch') out.push(`in_deviceids gamepad ${i} gp${4 + i}`); });
   } else {
     out.push('in_skipplayerone 0', 'in_padautoassign 1');
   }
@@ -136,7 +146,7 @@ export function engineConfig(s, { seats = [], gameColours = false, tf = false } 
     const p = seats[i];
     out.push(`p${i + 1} setinfo name ${quote(p.name)}`);
     if (!gameColours) out.push(`p${i + 1} setinfo topcolor ${p.topColor}`, `p${i + 1} setinfo bottomcolor ${p.bottomColor}`);
-    if (p.skin && !tf) out.push(`p${i + 1} setinfo skin ${quote(p.skin)}`);
+    if (!tf) out.push(`p${i + 1} setinfo skin ${quote(p.skin || '')}`);
   }
   return out.join('\n') + '\n';
 }

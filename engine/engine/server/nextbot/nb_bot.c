@@ -522,6 +522,19 @@ static nbbot_t *NB_PickBotToKick(void)
 	return NULL;
 }
 
+/* SVC_DirectConnect: a person wants in and the bots fill the server: one bot leaves for them
+   (the quota brings it back once a person leaves, never above maxclients). False: no bot. */
+qboolean NB_MakeRoomForHuman(void)
+{
+	nbbot_t *b = NB_PickBotToKick();
+	if (!b)
+		return false;
+	if (qw_bot_verbose.ival)
+		Con_Printf("bot %s leaves to make room for a player\n", b->cl->name);
+	NB_RemoveBot(b, true);
+	return true;
+}
+
 extern cvar_t maxclients;
 /* qw_bot_quota_spawns: how many players the map has spawn points for */
 static int nb_spawncounts[3];   /* team, deathmatch, single-player (for qw_bot_status) */

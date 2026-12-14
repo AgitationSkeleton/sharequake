@@ -1226,10 +1226,14 @@ qboolean IN_SetHandPosition(const char *devname, vec3_t org, vec3_t ang, vec3_t 
 //[sharequake] the touch controls' swipe look (src/input/touch.js, the Modern layout): degrees added
 //straight to the first seat's view, the way mouse movement is (viewanglechange, which CL_ClampPitch
 //applies and clamps next frame), but already scaled by the page: no sensitivity, m_yaw or m_pitch.
-//yaw: + turns right; pitch: + looks down.
-void sharequake_touch_look(float yaw, float pitch)
+//yaw: + turns right; pitch: + looks down. SQ_TouchLook: the same for a splitscreen seat (touch
+//splitscreen, src/input/touchseats.js: gl_vidweb.c sharequake_seat_touch_look).
+void SQ_TouchLook(int seat, float yaw, float pitch)
 {
-	playerview_t *pv = &cl.playerview[0];
+	playerview_t *pv;
+	if (seat < 0 || seat >= MAX_SPLITS)
+		return;
+	pv = &cl.playerview[seat];
 	if (cls.state != ca_active || cl.disablemouse || Key_MouseShouldBeFree())
 		return;
 	if (Key_Dest_Has(kdm_message|kdm_menu|kdm_console|kdm_cwindows|kdm_prompt))
@@ -1238,6 +1242,10 @@ void sharequake_touch_look(float yaw, float pitch)
 	pv->viewanglechange[PITCH] += pitch * in_sensitivityscale;
 	if (pitch)
 		V_StopPitchDrift(pv);
+}
+void sharequake_touch_look(float yaw, float pitch)
+{
+	SQ_TouchLook(0, yaw, pitch);
 }
 //[sharequake] the first seat's view angle (0 pitch, 1 yaw), for tools/verify/touch.py; 3..5 the
 //rendered view's angles and 6..8 its origin (what the screen shows: a spectator's tracked camera)

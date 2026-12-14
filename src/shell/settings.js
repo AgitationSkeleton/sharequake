@@ -165,8 +165,9 @@ export const DEFAULTS = Object.freeze({
   lqMusic: true,             // LibreQuake's music in the Quake shareware (it has none of its own here)
   randomMusic: true,         // maps with no music of their own: LibreQuake's level music at random (main.js)
 
-  // splitscreen: the device of each seat: 'kbm' or 'padN'
+  // splitscreen: the device of each seat: 'kbm', 'padN' or 'touch' (touch screens: src/input/touchseats.js)
   seats: ['kbm', 'pad0', 'pad1', 'pad2'],
+  splitLayout: 'facing',     // two players on one touch screen: 'facing' (player 2 turned round, at the far end) or 'same'
 
   // last choices
   lastGame: null,            // { game, map, skill } of the last single-player start
@@ -248,7 +249,8 @@ export function validate(raw) {
     sfxVolume: int(r.sfxVolume, 0, 10, d.sfxVolume),
     musicVolume: int(r.musicVolume, 0, 10, d.musicVolume),
     uiSounds: bool(r.uiSounds, d.uiSounds),
-    seats: Array.isArray(r.seats) && r.seats.length === 4 && r.seats.every((s) => /^(kbm|pad[0-3]|none)$/.test(s)) ? r.seats.slice() : d.seats.slice(),
+    seats: Array.isArray(r.seats) && r.seats.length === 4 && r.seats.every((s) => /^(kbm|pad[0-3]|touch|none)$/.test(s)) ? r.seats.slice() : d.seats.slice(),
+    splitLayout: oneOf(r.splitLayout, ['facing', 'same'], d.splitLayout),
     lastGame: r.lastGame && typeof r.lastGame === 'object' ? { game: str(r.lastGame.game, 20, ''), map: str(r.lastGame.map, 32, ''), skill: int(r.lastGame.skill, 0, 3, 1) } : null,
     skirmish: r.skirmish && typeof r.skirmish === 'object' ? r.skirmish : null,
   };

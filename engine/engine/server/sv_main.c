@@ -2968,6 +2968,19 @@ void SV_DoDirectConnect(svconnectinfo_t *fte_restrict info)
 		if (maxspectators.ival > MAX_CLIENTS)
 			Cvar_SetValue (&maxspectators, MAX_CLIENTS);
 
+		//nextbot build: bots never keep a person out. Full (of players, or of slots) with a bot in: a bot leaves.
+		if (!spectator)
+		{
+			for (;;)
+			{
+				for (i=0; i<sv.allocated_client_slots && svs.clients[i].state != cs_free; i++)
+					;
+				if ((i < sv.allocated_client_slots && clients < maxclients.ival) || !NB_MakeRoomForHuman())
+					break;
+				clients--;
+			}
+		}
+
 		// find a free client slot
 		for (i=0; i<sv.allocated_client_slots ; i++)
 		{

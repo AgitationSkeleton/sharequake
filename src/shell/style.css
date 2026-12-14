@@ -100,6 +100,8 @@ body.need-lock #game { filter: brightness(.6); cursor: pointer; }
 #game .touch-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2;
   pointer-events: none; touch-action: none; }
 body.touch-active #game .touch-layer { pointer-events: auto; }
+/* touch splitscreen (src/input/touchseats.js): a layer per touch seat over its part of the game */
+#game .touch-layer.touch-seat.on { pointer-events: auto; }
 body.touch-editing #game .touch-layer { position: fixed; inset: 0; z-index: 20; pointer-events: auto; }
 body[data-state="game"], body.touch-editing { touch-action: none; overscroll-behavior: none; }
 body.touch-editing #game { filter: none; }
@@ -178,6 +180,14 @@ body:not([data-state="title"]) #update-notice { display: none; }
 #menu .pslot .pinfo { display: grid; gap: calc(var(--s) * 2px); min-width: 0; }
 #menu .pslot .pname, #menu .pslot .ptags { display: flex; align-items: center; gap: calc(var(--s) * 4px); flex-wrap: wrap; }
 #menu .pslot .pinfo canvas { filter: drop-shadow(calc(var(--s) * 1px) calc(var(--s) * 1px) 0 rgba(0, 0, 0, .85)); }
+/* ShareQuake's rooms (lobby.js): up to 16 people, so a slim bar; the swatch is the shirt over the pants */
+#menu .pslot.compact { min-height: calc(var(--s) * 20px); gap: calc(var(--s) * 3px); padding: calc(var(--s) * 1px) calc(var(--s) * 2px); }
+#menu .pslot.compact .pinfo { gap: calc(var(--s) * 1px); }
+#menu .pslot .swatch { flex: 0 0 auto; width: calc(var(--s) * 6px); height: calc(var(--s) * 16px);
+  background: linear-gradient(var(--st, #555) 50%, var(--sb, #333) 50%); box-shadow: 0 0 0 calc(var(--s) * 1px) rgba(0, 0, 0, .7); }
+#menu .pslot.bot .swatch { background: repeating-linear-gradient(45deg, #444 0 2px, #222 2px 4px); }
+#menu .roomcard.nothumb { grid-template-columns: minmax(0, 1fr) auto; }
+#menu .layout-find.find1 .roomcard.nothumb { grid-template-columns: minmax(0, 1fr); }
 
 #menu .chatlog { height: calc(var(--s) * 74px); overflow-y: auto; display: flex; flex-direction: column; gap: calc(var(--s) * 1px);
   background: rgba(0, 0, 0, .35); padding: calc(var(--s) * 2px); scrollbar-width: thin; scrollbar-color: #6a6a6a transparent; }

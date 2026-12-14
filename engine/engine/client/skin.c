@@ -670,3 +670,59 @@ void	Skin_Skins_f (void)
 }
 #endif
 
+//[sharequake] QuakeWorld skins (TF's class skins, the TRON skins, any skin file) are painted for id's
+//progs/player.mdl and its texture layout; another set's player model (LibreQuake's) lays its skin out
+//differently, so such a skin comes out scrambled on it. A player with a skin of their own is drawn with
+//id's model instead: the shell adds it as progs/qplayer.mdl, out of the shareware's pak (content/loader.js),
+//in every game but TF (whose own player.mdl is id's, its class skins added). The default skin (none, "base", "default", or a name the game has
+//no file for: the model's own skin, Skin_WorkerLoad) keeps the game's model; without qplayer.mdl nothing changes.
+struct model_s *cl_qplayermodel;	//the last model handed out (gl_alias.c: skinned as player.mdl is)
+#ifdef QWSKINS
+//one console line each time a player's model changes ("[sq] player 0 skin tf_scout: progs/qplayer.mdl"; the tests read it)
+static void Skin_ReportPlayerModel(int playerindex, qwskin_t *skin, model_t *m)
+{
+	static model_t *lastmodel[MAX_CLIENTS];
+	static qwskin_t *lastskin[MAX_CLIENTS];
+	if (playerindex >= MAX_CLIENTS || (lastmodel[playerindex] == m && lastskin[playerindex] == skin))
+		return;
+	lastmodel[playerindex] = m;
+	lastskin[playerindex] = skin;
+	Sys_Printf("[sq] player %i skin %s: %s\n", playerindex, skin ? skin->name : "(default)", m->name);	//(skin NULL: the default)
+}
+#endif
+struct model_s *Skin_PlayerModel(struct model_s *model, int playerindex)
+{
+#ifdef QWSKINS
+	extern int cl_playerindex;
+	player_info_t *sc;
+	qwskin_t *skin;
+	model_t *q;
+	if (!model || cl_playerindex <= 0 || model != cl.model_precache[cl_playerindex] || playerindex < 0 || playerindex >= cl.allocated_client_slots)
+		return model;
+	sc = &cl.players[playerindex];
+	if (!sc->qwskin)
+		Skin_Find(sc);
+	skin = sc->qwskin;
+	if (!skin || !*skin->name || !Q_strcasecmp(skin->name, "base") || !Q_strcasecmp(skin->name, "default"))
+	{
+		Skin_ReportPlayerModel(playerindex, NULL, model);
+		return model;
+	}
+	if (skin->loadstate < SKIN_LOADED)
+		Skin_TryCache8(skin);	//(the renderer would start it too; until it is in, the game's model)
+	if (skin->loadstate == SKIN_LOADING || skin->loadstate == SKIN_NOTLOADED)
+		return model;
+	q = (skin->loadstate == SKIN_LOADED) ? Mod_ForName("progs/qplayer.mdl", MLV_SILENT) : NULL;
+	if (!q || q->loadstate != MLS_LOADED || q->type != mod_alias)
+	{
+		if (!q || q->loadstate != MLS_LOADING)
+			Skin_ReportPlayerModel(playerindex, skin->loadstate == SKIN_LOADED ? skin : NULL, model);
+		return model;
+	}
+	cl_qplayermodel = q;
+	Skin_ReportPlayerModel(playerindex, skin, q);
+	return q;
+#else
+	return model;
+#endif
+}

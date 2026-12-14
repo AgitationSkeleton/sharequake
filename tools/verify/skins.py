@@ -8,6 +8,10 @@ differ between skins and follow the shirt colour for the default skin; a long sk
 its row on a narrow window. TRON: the skins' TGAs are the model's 296x194 corner of their 320x200
 PCX, so no gun triangle samples the muzzle flash painted beside the gun (it did with the whole
 320x200 stretched over the model).
+A skin of its own goes on id's player.mdl: TF's player.mdl is id's layout (no change in TF);
+LibreQuake's is not, so its games carry id's model (progs/qplayer.mdl, out of the shareware) and the
+engine draws a player with a TF or TRON skin on it, with the default skin on LibreQuake's ([sq] lines
+from skin.c), with the shareware look off; the menu pictures use the same model.
 """
 import argparse, os, sys, threading, time
 from playwright.sync_api import sync_playwright
@@ -69,6 +73,36 @@ TRON_UV = r'''async () => {
   };
   const flashTris = [...mdl.flash].reduce((a, b) => a + b, 0);
   return { tw, th, mw: mdl.sw, mh: mdl.sh, now: count(tw, th, now), old: count(pcx.w, pcx.h, old), flashTris };
+}'''
+
+# In the page: the player models' texture layouts (TF's, LibreQuake's, id's) and what each game carries
+MODELS = r'''async () => {
+  const L = await import('/src/content/loader.js');
+  const P = await import('/src/shell/skinpic.js');
+  const idx = window.__shell.index;
+  const id = L.readPak(await L.sharewarePak(idx)).get('progs/player.mdl');
+  const tf = await L.gameFiles(idx, { game: 'tf', maps: [] });
+  const lq = await L.gameFiles(idx, { game: 'librequake', maps: [], overlay: false });
+  const lay = (u8) => { const m = P.readMdl(u8.slice()); return [m.sw, m.sh, m.nv, m.nt, [...m.st].join(), [...m.tris].join()].join('|'); };
+  const tfMdl = L.readPak(await tf.files['fortress/pak0.pak']).get('progs/player.mdl');
+  const lqMdl = L.readPak(await lq.files['id1/pak0.pak']).get('progs/player.mdl');
+  const q = lq.files['id1/progs/qplayer.mdl'] ? new Uint8Array(await lq.files['id1/progs/qplayer.mdl']) : null;
+  return { tfSame: lay(tfMdl) === lay(id), lqSame: lay(lqMdl) === lay(id), tfQ: 'id1/progs/qplayer.mdl' in tf.files,
+           lqQ: !!q, qIsId: !!q && q.length === id.length && q.every((b, i) => b === id[i]) };
+}'''
+# the skin pictures with the shareware look on and off: [on, off] data URLs per skin
+SKINPICS = r'''async () => {
+  const P = await import('/src/shell/skinpic.js');
+  const app = window.__shell, out = {};
+  for (const id of ['tron', '']) {
+    out[id] = [];
+    for (const look of [true, false]) {
+      const el = P.skinIcon(app, id, { h: 24, S: 1, look, top: 0, bottom: 0 });
+      for (let i = 0; i < 300 && !el.dataset.ready && !el.dataset.failed; i++) await new Promise((r) => setTimeout(r, 100));
+      out[id].push(el.dataset.ready ? el.toDataURL() : 'failed ' + (el.dataset.failed || 'timeout'));
+    }
+  }
+  return out;
 }'''
 
 PICS = r'''(sel) => [...document.querySelectorAll(sel)].map((c) => ({
@@ -164,6 +198,38 @@ def main():
         check('narrow window: the Skin row\'s picture and name fit', fit['inside'] and fit['apart'], str(fit))
         snap(page, 'narrow')
         page.evaluate('''() => window.__shell.menu.items.find((i) => i.label === 'Skin').set('')''')
+        page.set_viewport_size({'width': 960, 'height': 600})
+
+        # ---- a skin of its own on id's player.mdl (QuakeWorld skins are painted for its layout) ----
+        m = page.evaluate(MODELS)
+        check('LibreQuake\'s player.mdl is laid out differently from id\'s (the bug\'s cause)', not m['lqSame'], str(m))
+        check('TF\'s player.mdl is id\'s layout (its class skins match it): no qplayer.mdl in TF', m['tfSame'] and not m['tfQ'], str(m))
+        check('LibreQuake games carry id\'s model as progs/qplayer.mdl (out of the shareware)', m['lqQ'] and m['qIsId'], str(m))
+        # the menu pictures: a skin of its own drawn on id's model with either look; the default skin on the look's
+        pics = page.evaluate(SKINPICS)
+        check('picture: TRON the same with the shareware look off (id\'s model)', pics['tron'][0] == pics['tron'][1] and pics['tron'][0], '')
+        check('picture: the default skin on LibreQuake\'s model with the look off', pics[''][0] != pics[''][1])
+        log = []
+        page.on('console', lambda msg: log.append(msg.text))
+        page.evaluate("import('/src/shell/settings.js').then((m) => m.update({ look: false, skin: 'tf_scout' }))")
+        n = len(log)
+        page.evaluate("import('/src/shell/main.js').then((m) => m.startGame({ game: 'librequake', maps: ['start'], args: ['+map', 'start', '+chase_active', '1'] }))")
+        wait(page, lambda: any('entered the game' in l for l in log[n:]), 90)
+        sw = lambda name, mdl, t=20: wait(page, lambda: any(f'[sq] player 0 skin {name}: {mdl}' in l for l in log[n:]), t)
+        check('game: TF scout skin on id\'s model (qplayer.mdl), shareware look off', sw('tf_scout', 'progs/qplayer.mdl'), next((l for l in log[n:] if '[sq] player' in l), 'none'))
+        page.wait_for_timeout(1500)
+        snap(page, 'game-tf_scout')
+        n = len(log)
+        page.evaluate("import('/src/shell/settings.js').then((m) => m.update({ skin: '' }))")
+        check('game: back to the default skin, LibreQuake\'s model', sw('(default)', 'progs/player.mdl'), next((l for l in log[n:] if '[sq] player' in l), 'none'))
+        page.wait_for_timeout(1500)
+        snap(page, 'game-default')
+        n = len(log)
+        page.evaluate("import('/src/shell/settings.js').then((m) => m.update({ skin: 'tron' }))")
+        check('game: TRON skin on id\'s model', sw('tron', 'progs/qplayer.mdl'), next((l for l in log[n:] if '[sq] player' in l), 'none'))
+        page.wait_for_timeout(1500)
+        snap(page, 'game-tron')
+        page.evaluate("import('/src/shell/settings.js').then((m) => m.update({ look: true, skin: '' }))")
         check('no page errors', not errors, errors[0][:200] if errors else '')
         b.close()
     print('ALL PASS' if not fails else f'{len(fails)} FAILED')
