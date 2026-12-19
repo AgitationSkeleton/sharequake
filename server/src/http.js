@@ -24,7 +24,7 @@ export function cors(env, request, headers = {}) {
 export function preflight(env, request) {
   const headers = cors(env, request, {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Range',          // (Range: /fetch, fetch.js)
     'Access-Control-Max-Age': '86400',
   });
   return new Response(null, { status: 204, headers });

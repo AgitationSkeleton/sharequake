@@ -12,7 +12,7 @@ canvas { position: fixed; inset: 0; }
 <script type="module">
 // Dev page: a game through the content loader (src/content/loader.js) and the built content
 // (tools/fetch_content.py, tools/build_nav.py), served by tools/devserver.py.
-//   ?game=shareware|librequake|dm|tf|prodigy &maps=a,b &skins=tf,tron &overlay=0 &music=2,3
+//   ?game=shareware|librequake|dm|tf|prodigy|mod &mod=<curated mod id> &maps=a,b &skins=tf,tron &overlay=0 &music=2,3
 //   &args=+map%20ztndm3   (engine arguments, after the game's own)
 //   &relay=1              online through a room server (with +set net_ice_broker ws://... in args)
 import { configure, gameFiles } from '../src/content/loader.js';
@@ -29,7 +29,7 @@ try {
   const t0 = performance.now();
   const { files, args } = await gameFiles(index, {
     game: q.get('game') || 'shareware', maps: list('maps'), skins: list('skins'),
-    overlay: q.get('overlay') !== '0', music: list('music').map(Number),
+    overlay: q.get('overlay') !== '0', music: list('music').map(Number), mod: q.get('mod'),
   });
   window.__content = { files: Object.keys(files), ms: 0 };
   // (the engine waits for every promise itself; time them here for the test)

@@ -1665,6 +1665,12 @@ qboolean SVC_GetChallenge (qboolean respond_dp)
 
 	int ioq3clchallenge = atoi(Cmd_Argv(1));
 	const char *protocols = Cmd_Argv(2);
+#ifdef FTE_TARGET_WEB
+	//[sharequake] a room's game is reached only through its broker key: every ShareQuake engine plays
+	//it, whatever game name it announces. A joiner whose engine said "FTE" (its manifest's fallback
+	//name) was turned away with "Game mismatch: This is a FTE-Quake server but you are using FTE".
+	protocols = "";
+#endif
 	if (*protocols)
 	{
 		const char *pname;
@@ -6053,6 +6059,7 @@ void SV_InitLocal (void)
 	Cvar_Register (&pr_allowbutton1, cvargroup_servercontrol);
 
 	Cvar_Register (&pausable,	cvargroup_servercontrol);
+	{ extern cvar_t sv_allowexit; Cvar_Register (&sv_allowexit, cvargroup_servercontrol); }	//[sharequake] pr_cmds.c
 
 	Cvar_Register (&sv_maxrate, cvargroup_servercontrol);
 	NB_Init();	//nextbot: qw_bot_* cvars and commands

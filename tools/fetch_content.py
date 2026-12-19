@@ -12,6 +12,7 @@
      lq/maps/<map>.bsp|lit  LibreQuake's maps, one download each
      lq/music/trackNN.ogg   LibreQuake's music
      lq/docs/...            LibreQuake's licence files
+     lq/quake/*progs.dat    LibreQuake's game code with Quake's words (content/progs/quake: the shareware look)
      nav/<gamedir>/<map>    the bots' prebuilt nav meshes, copied from content/nav/ (tools/build_nav.py)
      index.json             what the shell needs: every package, map and skin, where it comes from
                             (our pkg/ or lq/, the original database at runtime, or the Worker's
@@ -156,6 +157,11 @@ def main():
                 info['docs'].append(put('lq/docs/' + n[len('id1/docs/'):], z.read(names[n]))['url'])
         for m, parts in sorted(maps.items()):
             info['maps'][m] = {k: put(f'lq/maps/{m}.{k}', d) for k, d in parts.items()}
+        # its game code with Quake's own words, for the shareware look (tools/build_quake_progs.py)
+        qp = os.path.join(ROOT, 'content', 'progs', 'quake')
+        if os.path.isdir(qp):
+            info['quakeProgs'] = {n: put(f'lq/quake/{n}', open(os.path.join(qp, n), 'rb').read())
+                                  for n in ('progs.dat', 'qwprogs.dat') if os.path.exists(os.path.join(qp, n))}
         index['librequake'] = info
         print(f'  base.pak {info["base"]["size"] // 1024} KB; {len(maps)} maps; {len(info["music"])} music tracks')
 
@@ -188,6 +194,40 @@ def main():
                                    'pcx': s['pcx'], **put(f'pkg/{s["archive"]}', b)})
         else:
             index['skins'].append({'id': s['id'], 'pcx': s['pcx'], 'from': 'tf28'})
+
+    # the mods (the Mods tab): their manifests (tools/pin_mod.py), never their files
+    print('mods')
+    index['mods'] = []
+    for m in src.get('mods', []):
+        e = {k: m[k] for k in ('id', 'kind', 'title', 'version', 'author', 'year', 'gamedir', 'start', 'base', 'maps',
+                               'description', 'license', 'page', 'desktop', 'package') if k in m}
+        if 'package' in m:
+            p = index['packages'].get(m['package'])
+            if not p:
+                print(f'  skip  {m["id"]} (no package {m["package"]})')
+                continue
+            e.update({'download': p['size'], 'maps': m.get('maps') or p.get('maps', []), 'license': p['license']})
+        else:
+            man_path = os.path.join(ROOT, 'content', 'mods', f'{m["id"]}.json')
+            if not os.path.exists(man_path):
+                print(f'  skip  {m["id"]} (not pinned: tools/pin_mod.py {m["id"]})')
+                continue
+            man = json.load(open(man_path, encoding='utf-8'))
+            s = m['source']
+            if 'github' in s:
+                e['source'] = {'runtime': True}
+                e['download'] = sum(f['size'] for f in man['files'].values())
+            else:
+                e['source'] = {('proxy' if 'proxy' in s else 'runtime'): s.get('proxy') or s.get('runtime'), 'size': s['size']}
+                e['members'] = man['members']
+                e['download'] = sum(x['csize'] for x in man['members'])
+            e['files'] = man['files']
+            e['bytes'] = sum(f['size'] for f in man['files'].values())
+            if 'maps' not in e:
+                e['maps'] = sorted({os.path.splitext(os.path.basename(f))[0] for f in man['files']
+                                    if f.startswith('maps/') and f.count('/') == 1 and f.endswith('.bsp') and not os.path.basename(f).startswith('b_')})
+        index['mods'].append(e)
+        print(f'  {m["id"]}: {len(e.get("maps", []))} maps, {e.get("download", 0) / 1048576:.0f} MB to download')
 
     nav_index = os.path.join(ROOT, 'content', 'nav', 'index.json')
     if os.path.exists(nav_index):

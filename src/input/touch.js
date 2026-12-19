@@ -34,17 +34,51 @@ const RAMP_SCALE = 0.01 * Math.pow(1.047, 100) / (Math.pow(1.047, 100) - 1);   /
 const TILT_AVERAGES = 3;                // tiltAverages
 const MODERN_DEADBAND = 0.08;           // the floating stick's, of its radius
 const SWIPE_DEGREES = 180;              // a swipe across the whole width turns this far at Look speed 5
+const PITCH_DEADBAND = 0.12;            // the turn stick's y axis (looking up and down): wider, so turning does not tilt the view
+const PITCH_SPEED = 120;                // degrees a second the turn stick looks up or down at full tilt, at Look speed 5
 const GS_LEVEL = 0, GS_FINALE = 2;
 const PST_DEAD = 1;
 
 import { virtualPad, BUTTON } from './virtualpad.js';
 
-// Quake's weapons for the picker: [name, gfx.wad icon, impulse]
-const WEAPONS = [
-  ['axe', null, 1], ['shotgun', 'inv_shotgun', 2], ['super shotgun', 'inv_sshotgun', 3],
-  ['nailgun', 'inv_nailgun', 4], ['super nailgun', 'inv_snailgun', 5], ['grenades', 'inv_rlaunch', 6],
-  ['rockets', 'inv_srlaunch', 7], ['thunderbolt', 'inv_lightng', 8],
+// The weapon picker: each weapon's view model drawn as you hold it (src/shell/weaponpic.js, from the
+// game's own paks), in ShareDoom's grid. The player's stats come from the engine (sharequake_stat).
+const STAT_HEALTH = 0, STAT_SHELLS = 6, STAT_NAILS = 7, STAT_ROCKETS = 8, STAT_CELLS = 9, STAT_ITEMS = 15;
+// Quake's (and LibreQuake's): [name, view model, impulse, item bit (STAT_ITEMS), ammo stat, ammo needed]
+const QUAKE_WEAPONS = [
+  ['axe', 'progs/v_axe.mdl', 1, 4096, -1, 0], ['shotgun', 'progs/v_shot.mdl', 2, 1, STAT_SHELLS, 1],
+  ['super shotgun', 'progs/v_shot2.mdl', 3, 2, STAT_SHELLS, 2], ['nailgun', 'progs/v_nail.mdl', 4, 4, STAT_NAILS, 1],
+  ['super nailgun', 'progs/v_nail2.mdl', 5, 8, STAT_NAILS, 2], ['grenades', 'progs/v_rock.mdl', 6, 16, STAT_ROCKETS, 1],
+  ['rockets', 'progs/v_rock2.mdl', 7, 32, STAT_ROCKETS, 1], ['thunderbolt', 'progs/v_light.mdl', 8, 64, STAT_CELLS, 1],
 ];
+// Team Fortress's (2.8 / 2.9 QuakeWorld progs: W_SetCurrentAmmo's models, W_ChangeWeapon's impulses,
+// TeamFortress_SetEquipment's weapons per class): [name, view model, impulse, ammo stat, ammo needed]
+const TF_WEAPONS = {
+  axe: ['axe', 'progs/v_axe.mdl', 1, -1, 0], knife: ['knife', 'progs/v_knife.mdl', 1, -1, 0],
+  spanner: ['spanner', 'progs/v_span.mdl', 1, -1, 0], medikit: ['medikit', 'progs/v_medi.mdl', 176, -1, 0],
+  shotgun: ['shotgun', 'progs/v_shot.mdl', 2, STAT_SHELLS, 1], sshotgun: ['super shotgun', 'progs/v_shot2.mdl', 3, STAT_SHELLS, 2],
+  nailgun: ['nailgun', 'progs/v_nail.mdl', 4, STAT_NAILS, 1], snailgun: ['super nailgun', 'progs/v_nail2.mdl', 5, STAT_NAILS, 2],
+  sniper: ['sniper rifle', 'progs/v_srifle.mdl', 2, STAT_SHELLS, 1], auto: ['auto rifle', 'progs/v_srifle.mdl', 3, STAT_SHELLS, 1],
+  rockets: ['rockets', 'progs/v_rock2.mdl', 7, STAT_ROCKETS, 1], grenades: ['grenades', 'progs/v_rock.mdl', 6, STAT_ROCKETS, 1],
+  pipebombs: ['pipebombs', 'progs/v_rock.mdl', 7, STAT_ROCKETS, 1], cannon: ['assault cannon', 'progs/v_asscan.mdl', 7, STAT_SHELLS, 1],
+  flamer: ['flamethrower', 'progs/v_rock.mdl', 6, STAT_CELLS, 1], incendiary: ['incendiary', 'progs/v_rock2.mdl', 7, STAT_ROCKETS, 1],
+  tranq: ['tranquiliser', 'progs/v_shot.mdl', 2, -1, 0], railgun: ['railgun', 'progs/v_rail.mdl', 2, -1, 0],
+};
+const TF_CLASSES = {
+  scout: ['axe', 'shotgun', 'nailgun'], sniper: ['axe', 'sniper', 'auto', 'nailgun'],
+  soldier: ['axe', 'shotgun', 'sshotgun', 'rockets'], demoman: ['axe', 'shotgun', 'grenades', 'pipebombs'],
+  medic: ['medikit', 'shotgun', 'sshotgun', 'snailgun'], hwguy: ['axe', 'shotgun', 'sshotgun', 'cannon'],
+  pyro: ['axe', 'shotgun', 'flamer', 'incendiary'], spy: ['knife', 'tranq', 'sshotgun', 'nailgun'],
+  engineer: ['spanner', 'railgun', 'sshotgun'], civilian: ['axe'],
+};
+// the class TF's skin stuffcmd names (TeamFortress_GetSkin; 'base': civilian), and the view models
+// only one class holds (a map's own class skins, sk_t1_scout..., name no class)
+const TF_SKINS = { tf_scout: 'scout', tf_snipe: 'sniper', tf_sold: 'soldier', tf_demo: 'demoman', tf_medic: 'medic',
+  tf_hwguy: 'hwguy', tf_pyro: 'pyro', tf_spy: 'spy', tf_eng: 'engineer', base: 'civilian' };
+const TF_MODEL_CLASS = { 'progs/v_srifle.mdl': 'sniper', 'progs/v_asscan.mdl': 'hwguy', 'progs/v_medi.mdl': 'medic',
+  'progs/v_bio.mdl': 'medic', 'progs/v_span.mdl': 'engineer', 'progs/v_rail.mdl': 'engineer',
+  'progs/v_knife.mdl': 'spy', 'progs/v_knife2.mdl': 'spy' };
+const SPY_MODELS = new Set(['progs/v_knife.mdl', 'progs/v_knife2.mdl', 'progs/v_shot.mdl', 'progs/v_shot2.mdl', 'progs/v_nail.mdl']);
 
 /**
  * ShareDoom's engine calls, done the Quake way (the virtual pad and console commands). status()
@@ -52,15 +86,59 @@ const WEAPONS = [
  */
 class QuakeTouchEngine {
   /** pad: the virtual pad (virtualpad.js); seat: a splitscreen seat (0..3) or null (one player). */
-  constructor(command, look, pad = virtualPad, seat = null) {
+  constructor(command, look, pad = virtualPad, seat = null, info = {}) {
     this.command = command; this.look = look; this.running = true; this.turnKick = 0;
     this.pad = pad;
+    this.seat = seat;
+    this.info = info;                // { stat(seat, n), seatText(seat, which), game() }: the touch hooks
     this.prefix = seat === null ? '' : `p${seat + 1} `;                // (FTE: a command for that seat)
   }
   status() { return new Array(32).fill(0); }
+
+  /**
+   * The weapons the picker shows, for this game and player: [{ name, model, impulse, owned, empty }].
+   * Quake: all eight, owned as STAT_ITEMS says (all of them with an engine that cannot tell);
+   * Team Fortress: the player's class's.
+   */
+  weapons() {
+    const seat = this.seat ?? 0;
+    const stat = (n) => this.info.stat?.(seat, n) ?? null;
+    const ammo = (k, need) => k >= 0 && stat(k) !== null && stat(k) < need;
+    if (this.info.game?.()?.game === 'tf') {
+      return (TF_CLASSES[this.tfClass()] || TF_CLASSES.civilian).map((k) => {
+        const [name, model, impulse, a, need] = TF_WEAPONS[k];
+        return { name, model, impulse, owned: true, empty: ammo(a, need) };
+      });
+    }
+    const items = stat(STAT_ITEMS);
+    return QUAKE_WEAPONS.map(([name, model, impulse, bit, a, need]) => {
+      const owned = items === null || !!(items & bit);
+      return { name, model, impulse, owned, empty: owned && ammo(a, need) };
+    });
+  }
+
+  /**
+   * The player's Team Fortress class: from the skin TF gives them (its stuffcmd "skin tf_..."), else
+   * from a view model only one class holds. A spy in disguise wears another class's skin: once a
+   * spy (its skin, or the knife in hand), still a spy while holding a spy's weapons, until death.
+   */
+  tfClass() {
+    const seat = this.seat ?? 0;
+    const text = (w) => (this.info.seatText?.(seat, w) || '').toLowerCase();
+    const skin = text(0), vm = text(1);
+    let cls = TF_SKINS[skin] || TF_MODEL_CLASS[vm] || null;
+    const health = this.info.stat?.(seat, STAT_HEALTH);
+    if (health !== null && health !== undefined && health <= 0) this.spy = false;
+    if (cls === 'spy' || TF_MODEL_CLASS[vm] === 'spy') this.spy = true;
+    else if (this.spy && vm && !SPY_MODELS.has(vm)) this.spy = false;     // (holding what no spy holds)
+    if (this.spy) cls = 'spy';
+    if (cls) this.lastClass = cls;
+    return cls || this.lastClass || 'civilian';
+  }
+
   touchActive(on) { if (on) this.pad.start(); else this.pad.stop(); }
   touchPress(what, arg) {
-    if (what === 2) this.command(`${this.prefix}impulse ${WEAPONS[arg][2]}`);   // a weapon from the picker
+    if (what === 2) this.command(`${this.prefix}impulse ${arg}`);    // a weapon from the picker (its impulse)
     else if (what === 3) this.pad.tap(BUTTON.fire);                   // (an intermission tap)
     else if (what === 4) this.command(`${this.prefix}impulse 10`);    // next weapon
   }
@@ -127,7 +205,7 @@ export class TouchControls {
     this.host = host;
     this.seat = seat ? seat.seat : null;
     this.view = seat?.view;
-    this.eng = new QuakeTouchEngine((t) => hooks.command(t), (y, p) => hooks.look?.(y, p), seat?.pad, this.seat);
+    this.eng = new QuakeTouchEngine((t) => hooks.command(t), (y, p) => hooks.look?.(y, p), seat?.pad, this.seat, hooks);
     this.hooks = { ...hooks, engine: () => this.eng };
     this.canvas = document.createElement('canvas');
     this.canvas.className = this.seat === null ? 'touch-layer' : 'touch-layer touch-seat';
@@ -276,7 +354,7 @@ export class TouchControls {
     if (e.pointerType === 'mouse') { this.hooks.mouse?.(); return; }
     e.preventDefault();
     if (!this.sawTouch) { this.sawTouch = true; if (this.running && !this.active && this.wanted()) this.setActive(true); }
-    this.canvas.setPointerCapture?.(e.pointerId);
+    try { this.canvas.setPointerCapture?.(e.pointerId); } catch { /* (a pointer already gone) */ }
     if (this.seat !== null && this.active) this.eng.pad.wake();   // (its seat's pad stays in use: virtualpad.js)
     const [x, y] = this.point(e);
     this.touches.set(e.pointerId, { id: e.pointerId, x, y, down: true, stateCount: 0, owner: null, startX: x, startY: y });
@@ -326,11 +404,26 @@ export class TouchControls {
     return false;
   }
 
-  /** iOS UpdateHudTouch: claim a touch in the doubled box, follow it until release. */
+  /**
+   * iOS UpdateHudTouch: claim a touch in the doubled box, follow it until release. Only a touch
+   * that went down in the box (the nearest its centre), and never one that went down on Fire or
+   * Jump (outside the stick's own box): those never claim their touches, so the turn stick, whose
+   * doubled box reaches the Fire button, took the fire finger whenever it was free (a thumb
+   * lifted for a moment, or thumb and fire finger landing in the same frame): it jumped to the
+   * fire button and stopped turning, the real thumb ignored, until fire was let go.
+   */
   updateHud(hud) {
     if (!hud) return null;
+    if (hud.touch && !hud.touch.down) hud.touch = null;
     if (!hud.touch) {
-      const t = this.touchIn(hud.x - hud.w / 2, hud.y - hud.h / 2, hud.w * 2, hud.h * 2);
+      const bx = hud.x - hud.w / 2, by = hud.y - hud.h / 2, cx = hud.x + hud.w / 2, cy = hud.y + hud.h / 2;
+      let t = null, best = Infinity;
+      for (const c of this.touches.values()) {
+        if (c.owner || !c.down || !inside(c.startX, c.startY, bx, by, hud.w * 2, hud.h * 2)) continue;
+        if (this.onButton(c) && !inside(c.startX, c.startY, hud.x, hud.y, hud.w, hud.h)) continue;
+        const d = Math.hypot(c.startX - cx, c.startY - cy);
+        if (d < best) { best = d; t = c; }
+      }
       if (t) {
         hud.touch = t;
         t.owner = hud;
@@ -340,8 +433,69 @@ export class TouchControls {
         hud.downY = Math.min(Math.max(t.y, hh), this.h - hh);
       }
     }
-    if (hud.touch && !hud.touch.down) hud.touch = null;
     return hud.touch;
+  }
+
+  /** A touch that went down on Fire, Jump or a Team Fortress button (where they look for their touches). */
+  onButton(t) {
+    const f = this.huds.fire, j = this.huds.jump, x = t.startX, y = t.startY;
+    if (f && inside(x, y, f.x - f.w / 2, f.y - f.h / 2, f.w * 2, f.h * 2)) return true;
+    if (j && inside(x, y, j.x - j.w / 4, j.y - j.h / 4, j.w * 1.5, j.h * 1.5)) return true;
+    return (this.extraHuds || []).some((b) => inside(x, y, b.x, b.y, b.w, b.h));
+  }
+
+  /** A touch that went down on any control (else it is free to swipe the view round). */
+  onControl(t) {
+    if (this.onButton(t)) return true;
+    for (const hud of Object.values(this.huds)) {
+      const big = hud === this.huds.forwardStick || hud === this.huds.sideStick || hud === this.huds.turnStick || hud === this.huds.turnRotor;
+      if (big ? inside(t.startX, t.startY, hud.x - hud.w / 2, hud.y - hud.h / 2, hud.w * 2, hud.h * 2)
+        : inside(t.startX, t.startY, hud.x, hud.y, hud.w, hud.h)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Look up and down in the layouts with sticks and the wheel (mouse look is always on: config.js
+   * +mlook): the turn stick's y axis, held (a rate, Look speed and Invert mouse Y apply); and, as
+   * the Modern layout's, a swipe on free screen and Fire dragged (they turn as well).
+   */
+  lookControls(eng, s, single) {
+    const H = this.huds;
+    if (H.turnStick && !single && H.turnStick.touch) {
+      const rate = (PITCH_SPEED * (s.touchLook ?? 5)) / 5;
+      const p = this.pitchHit(H.turnStick) * rate * this.dt;
+      if (p) eng.touchAddLook(0, s.invertMouse ? -p : p);
+    }
+    const lk = (this.lookHud ??= { name: 'look', touch: null });
+    if (lk.touch && !lk.touch.down) lk.touch = null;
+    if (!lk.touch) {
+      for (const t of this.touches.values()) {
+        if (t.owner || !t.down || t.stateCount !== 1 || this.onControl(t)) continue;
+        lk.touch = t; t.owner = lk; t.lx = t.x; t.ly = t.y;
+        break;
+      }
+    }
+    if (lk.touch) this.swipe(lk.touch, s);
+    const f = H.fire;
+    for (const t of this.touches.values()) {
+      if (t.owner || !t.down || !inside(t.startX, t.startY, f.x - f.w / 2, f.y - f.h / 2, f.w * 2, f.h * 2)) continue;
+      if (t.lx === undefined) { t.lx = t.x; t.ly = t.y; }
+      this.swipe(t, s);                                      // (Fire and aim)
+    }
+    if (this.yaw || this.pitch) eng.touchAddLook(this.yaw || 0, this.pitch || 0);
+    this.yaw = this.pitch = 0;
+  }
+
+  /** The turn stick's y axis: -1..1 (+ down), with its own wider dead band and the turn's ramp. */
+  pitchHit(hud) {
+    const t = hud.touch, s = this.hooks.settings();
+    const cy = s.centerSticks ? hud.downY : hud.y + hud.h / 2;
+    let f = (t.y - cy) / (hud.h * 0.5 * hud.scale);
+    if (Math.abs(f) <= PITCH_DEADBAND) return 0;
+    f = Math.max(-1, Math.min(1, (f - Math.sign(f) * PITCH_DEADBAND) / (0.95 - PITCH_DEADBAND)));
+    if (s.rampTurn) f = Math.sign(f) * (Math.pow(1.047, Math.abs(f) * 100) - 1) * RAMP_SCALE;
+    return f;
   }
 
   /** iOS HandleButton: true when a free touch is released inside the button. */
@@ -446,6 +600,9 @@ export class TouchControls {
   }
 
   update() {
+    const now = performance.now();
+    this.dt = Math.min(0.1, Math.max(0, (now - (this.lastFrame ?? now)) / 1000));   // (seconds since the last frame, for held look)
+    this.lastFrame = now;
     this.jumpWanted = false;
     try {
       this.updateControls();
@@ -522,6 +679,12 @@ export class TouchControls {
       }
     }
 
+    // Team Fortress (tftouch.js): its buttons claim their touches before the sticks and look do;
+    // while its team / class / disguise / build picker is up, the controls let go
+    const tf = this.hooks.tf?.(this);
+    this.extraHuds = tf ? tf.update(this, eng, s) : null;
+    if (tf?.picking) { eng.touchAxes(0, 0, 0, 0); return; }
+
     if (H.moveStick) { this.modern(eng, s); return; }
 
     // gameplay controls
@@ -562,6 +725,8 @@ export class TouchControls {
     forward = Math.max(-TURBO, Math.min(TURBO, Math.round(forward)));
     side = Math.max(-TURBO, Math.min(TURBO, Math.round(side)));
     eng.touchAxes(forward, side, Math.round(turn), fire ? 1 : 0);
+    const single = H.turnStick && H.forwardStick && H.turnStick.vx === H.forwardStick.vx && H.turnStick.vy === H.forwardStick.vy;
+    this.lookControls(eng, s, single);
 
     // Jump (Quake): held like Fire, it never claims a touch either (hold it to swim up)
     const j = H.jump;
@@ -595,10 +760,13 @@ export class TouchControls {
     hud.fresh = false;
     if (hud.touch && !hud.touch.down) hud.touch = null;
     if (!hud.touch) {
-      const t = this.touchIn(hud.x, hud.y, hud.w, hud.h);
-      if (t && t.stateCount === 1) {
+      // (a touch that went down on it this frame: not just the first free one there, which could
+      // be an older one that was never claimed, and the new press was lost behind it)
+      for (const t of this.touches.values()) {
+        if (t.owner || !t.down || t.stateCount !== 1 || !inside(t.x, t.y, hud.x, hud.y, hud.w, hud.h)) continue;
         hud.touch = t; t.owner = hud; hud.fresh = true;
         t.lx = t.x; t.ly = t.y;
+        break;
       }
     }
     hud.pressed = !!hud.touch;
@@ -759,33 +927,57 @@ export class TouchControls {
 
   // ---- weapon picker (DrawWeaponSelect) -----------------------------------
 
+  // ShareDoom's: tiles of 120x80 in rows of three (a short last row centred), the name on top and the
+  // weapon as you hold it below (weaponpic.js); one you lack black, one out of ammo on red. In Team
+  // Fortress, the player's class's weapons. this.tiles: what was drawn (tools/verify/weaponpics.py).
   drawWeaponSelect(eng) {
     const g = this.ctx;
-    for (let i = 0; i < WEAPONS.length; i++) {
-      const [name, icon] = WEAPONS[i];
-      const bx = i % 3, by = (i / 3) | 0;
-      const x = this.vx(bx * 160 + 20), y = this.vy(by * 88), w = this.vx(120), h = this.vy(80);
-      const pressed = this.anyTouchIn(x, y, w, h);
-      g.fillStyle = pressed ? 'rgba(128,128,128,.78)' : 'rgba(255,255,255,.35)';
-      roundRect(g, x, y, w, h, 8 * this.vm());
+    const list = eng.weapons();
+    const m = this.vm();
+    this.tiles = [];
+    for (let i = 0; i < list.length; i++) {
+      const { name, model, impulse, owned, empty } = list[i];
+      const row = (i / 3) | 0, inRow = Math.min(3, list.length - row * 3);
+      const bx = (i % 3) + (3 - inRow) / 2;
+      const x = this.vx(bx * 160 + 20), y = this.vy(row * 88), w = this.vx(120), h = this.vy(80);
+      const pressed = owned && this.anyTouchIn(x, y, w, h);
+      g.fillStyle = !owned ? 'rgba(50,50,50,.78)' : pressed ? 'rgba(128,128,128,.78)' : empty ? 'rgba(255,0,0,.55)' : 'rgba(255,255,255,.35)';
+      roundRect(g, x, y, w, h, 8 * m);
       g.fill();
-      const label = this.hooks.smallText(name);
+      let top = y + 4 * m;
+      const label = this.hooks.smallText(name.toUpperCase());
       if (label) {
-        const lh = 8 * this.vm() * 1.2, lw = (label.width / label.height) * lh;
+        let lh = 8 * m * 1.2, lw = (label.width / label.height) * lh;
+        if (lw > w - 8 * m) { lh *= (w - 8 * m) / lw; lw = w - 8 * m; }      // (a long name: smaller)
         g.imageSmoothingEnabled = false;
-        g.drawImage(label, x + (w - lw) / 2, y + 6 * this.vm(), lw, lh);
+        g.globalAlpha = owned && !empty ? 1 : 0.5;
+        g.drawImage(label, x + (w - lw) / 2, top, lw, lh);
+        g.globalAlpha = 1;
+        top += lh + 2 * m;
       }
-      const pic = icon && this.hooks.pic(icon);
+      // the weapon, fitted into the rest of the tile, standing on its bottom edge
+      const pic = this.hooks.weaponPic?.(model);
+      let drawn = null;
       if (pic) {
-        const sw = pic.width * this.vm() * 1.5, sh = pic.height * this.vm() * 1.5;
-        g.imageSmoothingEnabled = false;
-        g.drawImage(pic, x + (w - sw) / 2, y + h - sh - 6 * this.vm(), sw, sh);
+        const bw = w - 12 * m, bh = y + h - 3 * m - top;
+        const k = Math.min(bw / pic.width, bh / pic.height);
+        const pw = pic.width * k, ph = pic.height * k;
+        drawn = { x: x + (w - pw) / 2, y: y + h - 3 * m - ph, w: pw, h: ph };
+        // (ShareDoom, as iOS: full colour if owned, black if not)
+        g.filter = owned ? 'none' : 'brightness(0)';
+        g.globalAlpha = owned ? 1 : 0.7;
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(pic, drawn.x, drawn.y, pw, ph);
+        g.globalAlpha = 1;
+        g.filter = 'none';
       }
-      // released on a weapon: select it (Quake skips one the player lacks)
+      this.tiles.push({ name, model, impulse, owned, empty, x, y, w, h, pic: drawn });
+      // released on an owned weapon: select it
       for (const t of this.touches.values()) {
-        if (!t.down && t.x >= x && t.x < x + w && t.y >= y && t.y < y + h && t.owner !== this.huds.weaponSelect) {
+        if (!t.down && owned && t.x >= x && t.x < x + w && t.y >= y && t.y < y + h && t.owner !== this.huds.weaponSelect) {
           this.weaponSelect = false;
-          eng.touchPress(2, i);
+          eng.touchPress(2, impulse);
         }
       }
     }
@@ -1010,6 +1202,8 @@ export class TouchControls {
     }
   }
 }
+
+function inside(px, py, x, y, w, h) { return px >= x && px < x + w && py >= y && py < y + h; }
 
 function roundRect(g, x, y, w, h, r) {
   g.beginPath();

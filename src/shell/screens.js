@@ -12,6 +12,8 @@ import { crtItems } from './crt.js';
 import { skinIcon } from './skinpic.js';
 import { creditsScreens } from './screens-credits.js';
 import { lqAllEntries, missing, fetchAll, mapKnown } from '../content/loader.js';
+import { modsTab } from './screens-mods.js';
+import { curatedMod, qdLookup, qdGame, subscriptions } from '../content/mods.js';
 
 const SKILLS = [[0, 'Easy'], [1, 'Normal'], [2, 'Hard'], [3, 'Nightmare']];
 const BOT_SKILL = [[0.25, 'Easy'], [0.5, 'Normal'], [0.75, 'Hard'], [1, 'Nightmare']];
@@ -94,7 +96,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       { type: 'action', label: 'Deathmatch', value: 'Bots', run: () => go(S.skirmish('dm')) },
       { type: 'action', label: 'Team Fortress', value: 'Bots', run: () => go(S.skirmish('tf')) },
       { type: 'gap' },
-      { type: 'action', label: 'Maps', run: () => go(S.maps()) },
+      { type: 'action', label: 'Mods', run: () => go(S.mods()) },
       { type: 'action', label: 'Load Game', run: () => openSaves('load') },
     ],
   });
@@ -144,32 +146,55 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     return startGame({ ...spec, args: ['+set', 'deathmatch', '0', '+set', 'coop', '0', '+skill', String(sp.skill), '+map', map] });
   }
 
-  // ---- the curated maps (ShareDoom's curated WADs): episodes and maps from their original
-  // sources, each with its author ----
-  const known = (author) => !!author && author.toLowerCase() !== 'unknown';
-  const byAuthor = (title, author) => (known(author) ? `${title}  by ${author}` : `${title}  (author unknown)`);
-  // the list's short form (the Credits page has them in full): no nicknames, no notes, the first
-  const shortAuthor = (author) => (known(author) ? author.replace(/\s*\(.*$/, '').split(',')[0].replace(/\s*"[^"]*"/g, '').trim() : '');
-  const mapItem = (m, run) => ({ type: 'action', label: m.title, value: shortAuthor(m.author), run });
-  S.maps = () => ({
-    title: 'Maps',
-    items: () => [
-      ...(index.packages.prodigy_se ? [
-        { type: 'heading', label: 'Episodes', left: true },
-        { type: 'action', label: 'Prodigy SE', value: 'Dario Casali',
-          run: () => go(S.skill({ id: 'prodigy' }, { first: 'start', maps: [] })) },
-      ] : []),
-      { type: 'heading', label: 'Deathmatch', left: true },
-      ...index.maps.filter((m) => m.set === 'dm').map((m) => mapItem(m, () => { Object.assign(sk.dm, { game: 'curated', ep: 'dm', map: m.map }); go(S.skirmish('dm')); })),
-      { type: 'heading', label: 'Team Fortress', left: true },
-      ...index.maps.filter((m) => m.set === 'tf').map((m) => mapItem(m, () => { Object.assign(sk.tf, { game: 'tf', ep: 'tf', map: m.map }); go(S.skirmish('tf')); })),
-    ],
+
+  // ---- Mods (ShareDoom's WADs workshop, screens-mods.js): curated mods and deathmatch maps, and
+  // Quaddicted's database. A mod plays as its own game directory over LibreQuake (or the shareware) ----
+  S.mods = (opts = {}) => modsTab(app, { mode: 'single', play: (c) => playCard(c), ...opts });
+  function playCard(c) {
+    if (c.map) { Object.assign(sk.dm, { game: 'curated', ep: 'dm', map: c.map.map }); return go(S.skirmish('dm')); }
+    return go(S.modSkill(c));
+  }
+  S.modSkill = (c) => ({
+    title: 'Choose Skill Level',
+    big: true,
+    items: SKILLS.map(([v, label]) => ({ type: 'action', label, run: async () => {
+      sp.skill = v;
+      let m;
+      try { m = await modSpec(c.ref, c.card); } catch (e) { return go({ title: c.title.slice(0, 22), items: [P(e?.message || String(e))] }); }
+      startSP({ game: m.game, mod: m.mod, card: m.card, maps: m.maps }, m.first);
+    } })),
+    selectIndex: sp.skill,
   });
+  /**
+   * A mod's game (Singleplayer, splitscreen co-op, a room): { game, mod, card, maps, first, title }.
+   * ref: 'prodigy' | 'mod:<curated id>' | 'qd:<sha256>' (a Quaddicted release: downloaded here first,
+   * to know its levels; a room's member looks it up in the database by its sha256).
+   */
+  async function modSpec(ref, card = null) {
+    const prodigy = { game: 'prodigy', maps: [], first: 'start', title: 'Prodigy SE' };
+    if (ref === 'prodigy') return prodigy;
+    if (ref.startsWith('mod:')) {
+      const m = curatedMod(index, ref.slice(4));
+      if (!m) throw new Error('That mod is not in this version of ShareQuake.');
+      if (m.package) return prodigy;
+      return { game: 'mod', mod: m.id, maps: [m.start], first: m.start, title: m.title };
+    }
+    if (!ref.startsWith('qd:')) throw new Error(`No such game: ${ref}`);
+    app.showLoading?.(true);
+    try {
+      card = card || await qdLookup(ref.slice(3));
+      if (!card) throw new Error("Quaddicted's database does not list that release.");
+      if (card.why) throw new Error(`${card.title}: ${card.why}.`);
+      const g = await qdGame(card);
+      return { game: 'mod', mod: ref, card, maps: [g.start], first: g.start, title: card.title };
+    } finally { app.showLoading?.(false); }
+  }
+  const isModRef = (g) => /^(mod|qd):/.test(String(g || ''));
 
   // ---- skirmish (and splitscreen versus): a game, its episode and a map, against bots ----
   const saved = settings.skirmish || {};
   const sk = {
-    bots: 3, botSkill: 0.5, fraglimit: 25, scorelimit: 0, timelimit: 10, autohop: false, weaponsStay: true,
+    bots: 3, botSkill: 0.5, fraglimit: 25, scorelimit: 0, timelimit: 10, autohop: false, weaponsStay: true, quadDrop: false, allowExit: true,
     ...saved,
     dm: { game: 'shareware', ep: 'e1', map: 'e1m2', mode: 'dm', ...(saved.dm || {}) },
     tf: { game: 'tf', ep: 'tf', map: '2fort5r', play: 'tf', ...(saved.tf || {}) },
@@ -206,6 +231,8 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       ...(kind === 'tf' && !coop ? [{ type: 'choice', label: 'Score limit', options: LIMITS, get: () => sk.scorelimit, set: (v) => { sk.scorelimit = v; } }] : []),
       ...(coop ? [] : [{ type: 'choice', label: 'Time limit', options: [[0, 'None'], [5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min']], get: () => sk.timelimit, set: (v) => { sk.timelimit = v; } }]),
       ...(kind === 'dm' ? [{ type: 'toggle', label: 'Weapons stay', get: () => !!sk.weaponsStay, set: (v) => { sk.weaponsStay = v; } }] : []),
+      ...(kind === 'dm' ? [{ type: 'toggle', label: 'Quad drop', get: () => !!sk.quadDrop, set: (v) => { sk.quadDrop = v; } }] : []),
+      ...(coop ? [] : [{ type: 'toggle', label: 'Allow exit', get: () => sk.allowExit !== false, set: (v) => { sk.allowExit = v; } }]),
       { type: 'toggle', label: 'Autohop allowed', get: () => !!sk.autohop, set: (v) => { sk.autohop = v; } },
       { type: 'gap' },
       { type: 'action', label: 'Start', run: () => {
@@ -221,9 +248,14 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     return matchSpec({ tf: kind === 'tf', coop: kind === 'tf' && c.game !== 'tf' && c.play === 'coop', team: c.mode === 'team',
       from: ep.src, map: c.map, pool: ep.maps, rules: kind === 'tf' ? { ...sk, fraglimit: sk.scorelimit } : sk, seats });
   }
-  /** A deathmatch / team / TF game (skirmish, splitscreen, a room's host): the maps in rotation. */
+  /**
+   * A deathmatch / team / TF game (skirmish, splitscreen, a room's host): the maps in rotation, in the
+   * episode's (list's) order from the chosen one, wrapping round: e1m2, e1m3 ... e1m8, e1m1, e1m2 ...
+   * (NextBot's qw_bot_mapcycle takes the map after the current one in mapcycle.txt: nb_bot.c)
+   */
   function matchSpec({ tf, coop = false, team = false, from, map, pool, rules, seats = 1, extraArgs = [], after = [] }) {
-    const rotation = [map, ...pool.filter((m) => m !== map)];
+    const at = pool.indexOf(map);
+    const rotation = at < 0 ? [map, ...pool] : [...pool.slice(at), ...pool.slice(0, at)];
     const gamedir = tf ? 'fortress' : 'qw';
     const args = [
       ...(tf ? [] : ['+set', 'sv_progs', 'qwprogs']),     // (QuakeWorld game code: the bots', spectators, player ids)
@@ -236,6 +268,11 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       '+set', 'qw_bot_mapcycle', '1', '+set', 'qw_bot_nav_autogen', '1',
       // (holding jump jumps again on landing: FTE's pm_autobunny, QuakeWorld physics)
       '+set', 'pm_autobunny', rules.autohop ? '1' : '0',
+      // (a player killed with the Quad drops it for the time left: LibreQuake's qwprogs read serverinfo
+      // dq, its default.cfg sets 1; off unless the game asks. TF's game code has no Quad)
+      ...(tf ? [] : ['+serverinfo', 'dq', rules.quadDrop ? '1' : '0']),
+      // (Allow exit, as ShareDoom's: off, a level's exit does nothing: pr_cmds.c sv_allowexit)
+      '+set', 'sv_allowexit', coop || rules.allowExit !== false ? '1' : '0',
       ...(seats > 1 ? ['+set', 'cl_splitscreen', String(seats - 1)] : []),
       ...extraArgs,
       '+map', map,
@@ -289,7 +326,11 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       // two players on one touch screen: face each other from either end (player 2 turned round), or not
       ...(split.players === 2 && settings.seats.slice(0, 2).includes('touch') ? [
         { type: 'choice', label: 'Seats', options: [['facing', 'Facing'], ['same', 'Same way']], get: () => settings.splitLayout,
-          set: (v) => update({ splitLayout: v }), hint: 'Facing: player 2 plays from the far end' }] : []),
+          set: (v) => update({ splitLayout: v }), hint: 'Facing: player 2 plays from the far end' },
+        // the phone upright, a player at either end (two views stacked), or on its side (side by side)
+        { type: 'choice', label: 'Orientation', options: [['auto', 'Auto'], ['portrait', 'Portrait'], ['landscape', 'Landscape']],
+          get: () => settings.splitOrient, set: (v) => update({ splitOrient: v }),
+          hint: 'Portrait: the phone upright, the views one above the other' }] : []),
       { type: 'choice', label: 'Play', options: [['dm', 'Deathmatch'], ['tf', 'Team Fortress'], ['coop', 'Co-op']], get: () => split.kind, set: (v) => { split.kind = v; app.menu.render(); } },
       { type: 'gap' },
       ...(split.kind === 'coop' ? [
@@ -302,10 +343,21 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       ] : skirmishItems(split.kind, split.players)),
     ],
   });
-  const COOP_GAMES = () => [['shareware', 'Quake'], ['librequake', 'LibreQuake'], ...(index.packages.prodigy_se ? [['prodigy', 'Prodigy SE']] : [])];
+  // (co-op: the games, then the curated mods and the Quaddicted releases the player subscribed to)
+  const COOP_GAMES = () => [['shareware', 'Quake'], ['librequake', 'LibreQuake'], ...(index.packages.prodigy_se ? [['prodigy', 'Prodigy SE']] : []),
+    ...(index.mods || []).filter((m) => !m.package && m.kind !== 'dm').map((m) => [`mod:${m.id}`, m.title]),
+    ...subscriptions().filter((x) => x.ref.startsWith('qd:')).map((x) => [x.ref, String(x.title || 'Mod').slice(0, 30)])];
   const coopEps = () => GAMES().find((g) => g.id === split.coop)?.episodes || [];
-  function startCoop(seats) {
+  async function startCoop(seats) {
     const g = split.coop;
+    if (isModRef(g)) {
+      let m;
+      try { m = await modSpec(g); } catch (e) { return go({ title: 'Splitscreen', items: [P(e?.message || String(e))] }); }
+      return startGame({
+        game: m.game, mod: m.mod, card: m.card, maps: m.maps, seats: seatPlayers(seats),
+        args: ['+set', 'coop', '1', '+set', 'deathmatch', '0', '+set', 'cl_splitscreen', String(seats - 1), '+skill', String(sp.skill), '+map', m.first],
+      });
+    }
     const eps = coopEps();
     const ep = eps.find((e) => e.id === split.coopEp) || eps[0];
     const maps = ep ? ep.maps : [];
@@ -421,8 +473,8 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
         showAddress(r.code);
         if (first && s.you != null) {
           first = false;
-          // our colours for the player list; a room we made starts with our last game
-          s.send({ type: 'profile', top: settings.topColor, bottom: settings.bottomColor });
+          // our colours and skin for the player list; a room we made starts with our last game
+          s.send({ type: 'profile', top: settings.topColor, bottom: settings.bottomColor, skin: settings.skin || '' });
           const last = loadHost().game;
           if (made && s.isHost && last && typeof last === 'object') s.settings(last);
         }
@@ -430,7 +482,12 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
         rerenderRoom(s);
       },
       chat: () => rerenderRoom(s),
-      start: (m) => startRoomGame(s, m),
+      // (a member whose game can't start was left on the lobby without a word: say why)
+      start: (m) => startRoomGame(s, m).catch((e) => {
+        console.warn('room game', e);
+        lobbyState.status = `Could not start the game: ${e?.message || e}`;
+        if (app.session === s) rerenderRoom(s);
+      }),
       ended: () => { if (app.session === s && app.state === 'game') backToRoom(s); },
       closed: (_, why) => {
         if (app.session !== s) return;
@@ -519,12 +576,12 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     joinCode(code, '');
   };
   // Options changed in a room (its Options button, or the pause menu's): the room's player list
-  // shows the new name and colours (the engine gets them from the config, main.js)
+  // shows the new name, colours and skin (the engine gets them from the config, main.js)
   let profileTimer = 0;
   onSettings((_, patch) => {
-    if (!app.session || !['playerName', 'topColor', 'bottomColor'].some((k) => k in patch)) return;
+    if (!app.session || !['playerName', 'topColor', 'bottomColor', 'skin'].some((k) => k in patch)) return;
     clearTimeout(profileTimer);
-    profileTimer = setTimeout(() => app.session?.send({ type: 'profile', name: settings.playerName, top: settings.topColor, bottom: settings.bottomColor }), 300);
+    profileTimer = setTimeout(() => app.session?.send({ type: 'profile', name: settings.playerName, top: settings.topColor, bottom: settings.bottomColor, skin: settings.skin || '' }), 300);
   });
 
   // ---- a room's game: the same choices as skirmish and co-op. The host's settings say which;
@@ -534,7 +591,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
   const lqAllSp = () => ['start', ...lqEpisodes(index).flatMap((e) => e.maps), 'lq_end'].filter((m) => index.librequake.maps[m]);
   function roomPick(st) {
     if (st.mode === 'coop') {
-      const game = COOP_GAMES().some(([g]) => g === st.coop) ? st.coop : 'shareware';
+      const game = COOP_GAMES().some(([g]) => g === st.coop) || isModRef(st.coop) ? st.coop : 'shareware';
       const eps = GAMES().find((g) => g.id === game)?.episodes || [];          // (Prodigy: one, its own)
       const ep = eps.find((e) => e.id === st.coopEp) || eps[0] || null;
       // (the introduction is the hub: online, every map of the game, as no map is fetched mid-game)
@@ -553,12 +610,23 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
   async function startRoomGame(s, m) {
     const st = m.settings;
     const iHost = m.host === s.you || (m.host === undefined && s.isHost);
-    const broker = ['+set', 'net_ice_broker', brokerUrl(), '+set', 'pausable', '0'];
+    lobbyState.status = '';                  // (the last game's "Could not ..." goes)
+    // (com_protocolname: the game's name the joiner announces and the host's server checks; the same
+    // fixed one on every engine, see joinWatch)
+    const broker = ['+set', 'net_ice_broker', brokerUrl(), '+set', 'pausable', '0', '+set', 'com_protocolname', 'FTE-Quake'];
     const join = ['+connect', '/' + m.resource], serve = ['+set', 'sv_port_rtc', '/' + m.resource];
     let spec;
     if (st.mode === 'coop') {
-      const { game, maps, first } = roomPick(st);
-      spec = { game, maps, seats: seatPlayers(1),
+      let { game, maps, first } = roomPick(st);
+      // a mod: every member fetches it from its source the same way (never from another member)
+      let mod = {};
+      if (isModRef(game)) {
+        const m = await modSpec(game);
+        ({ maps, first } = m);
+        game = m.game;
+        mod = { mod: m.mod, card: m.card };
+      }
+      spec = { game, maps, ...mod, seats: seatPlayers(1),
         args: [...broker, ...(iHost ? ['+set', 'coop', '1', '+set', 'deathmatch', '0', '+skill', String(st.skill), '+map', first, ...serve] : join)] };
     } else {
       const { ep, map } = roomPick(st);
@@ -567,7 +635,27 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       if (!iHost) spec = { ...spec, args: [...broker, ...join], extraFiles: {} };
     }
     if (!iHost) await new Promise((r) => setTimeout(r, m.dropin ? 0 : 2500));     // (the host's server first)
-    return startGame({ ...spec, relay: true, online: true });
+    const game = { ...spec, relay: true, online: true };
+    const eng = await startGame(game);
+    if (eng && !iHost) joinWatch(s, game);
+    return eng;
+  }
+  /**
+   * A member's engine the host's server turns away keeps trying (FTE prints the server's reason and
+   * connects again, for ever): back to the room then, with the reason in the lobby. (A joiner whose
+   * engine announced another game name got "Game mismatch: This is a FTE-Quake server but you are
+   * using FTE" and sat on the console; the room's games now take every ShareQuake engine, sv_main.c.)
+   */
+  const REFUSED = /^(Game mismatch: .+|Unable to connect to .+giving up|You were banned.*|Bad challenge\.?)$/;
+  function joinWatch(s, game) {
+    app.onLog = (t) => {
+      if (app.game !== game || app.session !== s) { app.onLog = null; return; }
+      const why = String(t).trim();
+      if (!REFUSED.test(why)) return;
+      app.onLog = null;
+      lobbyState.status = `Could not join the game: ${why}`;
+      backToRoom(s);
+    };
   }
 
   // ---- the room's lobby (lobby.js: ShareDoom's boxes) ----
@@ -590,7 +678,9 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     ];
     if (st.mode === 'coop') {
       items.push(
-        dd('Game', COOP_GAMES(), () => pick.game, (v) => s.settings({ coop: v, coopEp: GAMES().find((g) => g.id === v)?.episodes[0]?.id || '' })),
+        dd('Game', coopOptions(st), () => pick.game, (v) => s.settings({ coop: v, coopEp: GAMES().find((g) => g.id === v)?.episodes[0]?.id || '',
+          modTitle: isModRef(v) ? coopOptions(st).find(([g]) => g === v)?.[1] || '' : '' })),
+        ...(ro ? [] : [{ type: 'action', label: 'Browse mods', run: () => go(S.mods({ mode: 'lobby', useInRoom: (c) => useInRoom(c) })) }]),
         ...(pick.eps.length > 1 ? [dd('Episode', pick.eps.map((e) => [e.id, e.name]), () => pick.ep.id, set('coopEp'), { short: epShort })] : []),
         dd('Skill', SKILLS, () => st.skill, set('skill')),
       );
@@ -606,6 +696,8 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
         dd(st.mode === 'tf' ? 'Score limit' : 'Frag limit', LIMITS, () => st.fraglimit, set('fraglimit')),
         dd('Time limit', LIMIT_TIMES, () => st.timelimit, set('timelimit')),
         ...(st.mode !== 'tf' ? [{ type: 'toggle', label: 'Weapons stay', readonly: ro, get: () => !!st.weaponsStay, set: set('weaponsStay') }] : []),
+        ...(st.mode !== 'tf' ? [{ type: 'toggle', label: 'Quad drop', readonly: ro, get: () => !!st.quadDrop, set: set('quadDrop') }] : []),
+        { type: 'toggle', label: 'Allow exit', readonly: ro, get: () => st.allowExit !== false, set: set('allowExit') },
         { type: 'toggle', label: 'Autohop allowed', readonly: ro, get: () => !!st.autohop, set: set('autohop') },
       );
     }
@@ -615,6 +707,19 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       items.push({ type: 'text', label: 'Password', max: 16, get: () => lobbyState.password || '', set: (v) => { lobbyState.password = v; setAccess('password'); } });
     }
     return items;
+  }
+  // the coop games, and the room's mod when this page does not list it (a member's view of the host's choice)
+  const coopOptions = (st) => {
+    const o = COOP_GAMES();
+    return isModRef(st.coop) && !o.some(([g]) => g === st.coop) ? [...o, [st.coop, st.modTitle || 'A mod']] : o;
+  };
+  /** The Mods tab's "Use in this room": a mod for co-op, a DM map for the room's deathmatch. */
+  function useInRoom(c) {
+    const s = app.session;
+    if (!s?.isHost) return;
+    if (c.map) s.settings({ ...(s.room?.settings.mode === 'dm' || s.room?.settings.mode === 'team' ? {} : { mode: 'dm' }), game: 'curated', ep: 'dm', map: c.map.map });
+    else s.settings({ mode: 'coop', coop: c.ref === 'mod:prodigy' ? 'prodigy' : c.ref, coopEp: '', modTitle: c.title.slice(0, 40) });
+    showLobby();
   }
   function setAccess(a) {
     lobbyState.access = a;
@@ -627,7 +732,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
   function roomMapLines(st) {
     const pick = roomPick(st);
     if (st.mode === 'coop') {
-      return [[COOP_GAMES().find(([g]) => g === pick.game)?.[1] || pick.game, 'gold'], [pick.ep?.name || '', null],
+      return [[coopOptions(st).find(([g]) => g === pick.game)?.[1] || pick.game, 'gold'], [pick.ep?.name || '', null],
         [`Co-op - ${SKILLS.find(([k]) => k === st.skill)?.[1] || ''}`, 'gray']];
     }
     const c = index.maps.find((x) => x.map === pick.map);
@@ -680,7 +785,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     title: 'Options',
     items: () => [
       { type: 'text', ...opt('Player name', 'playerName'), max: 15 },
-      ...(app.session?.room ? [{ type: 'info', lines: ['In the room: everyone sees your new name and colours'], color: 'gray' }] : []),
+      ...(app.session?.room ? [{ type: 'info', lines: ['In the room: everyone sees your new name, colours and skin'], color: 'gray' }] : []),
       { type: 'dropdown', ...opt('Shirt colour', 'topColor'), options: COLOURS.map((c, i) => [i, c]), color: colourOf, disabled: teamColours() },
       { type: 'dropdown', ...opt('Pants colour', 'bottomColor'), options: COLOURS.map((c, i) => [i, c]), color: colourOf, disabled: teamColours() },
       ...(teamColours() ? [{ type: 'info', lines: ['Your team sets the colours in this game'], color: 'gray' }] : []),
@@ -745,7 +850,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
         get: () => sizeStep(settings.touchMoveSize), set: (v) => update({ touchMoveSize: size(v) }) },
       { type: 'slider', label: 'Turn stick size', min: 0, max: 8, disabled: settings.touchScheme === 3,
         get: () => sizeStep(settings.touchTurnSize), set: (v) => update({ touchTurnSize: size(v) }) },
-      { type: 'slider', label: 'Look speed', min: 1, max: 10, disabled: settings.touchScheme !== 3,
+      { type: 'slider', label: 'Look speed', min: 1, max: 10,
         get: () => settings.touchLook, set: (v) => update({ touchLook: v }) },
       // (each slider sets only its own value)
       { type: 'slider', label: 'Tilt move speed', min: 0, max: 10, get: () => settings.tiltMove,

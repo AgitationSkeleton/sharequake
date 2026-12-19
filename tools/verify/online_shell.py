@@ -11,10 +11,15 @@ changes its name (A's player list follows) and comes back to the room, then leav
 loses the code). A starts a game with 15 bots (the server full: A and 15 bots); B joins by typing
 the code and drops into the game under way: a bot leaves for B, never "server is full". Chat from
 B's engine reaches A's; A ends the game and B is back in the room.
+Then games from the room with B waiting in it, ready: Team Fortress (B's content cache full, as a
+phone's: B must still get in, not stay on the lobby); deathmatch with A's and B's settings apart
+(shareware look, skin, random music) both ways, the rotation from the chosen map, Quad drop on and
+off, and B's engine announcing another game name ("FTE": no "Game mismatch"); a joiner the server
+turns away goes back to the room and says why.
 
 SHAREQUAKE_LIVE=1 uses the deployed room server instead (the pages get ?server=live).
 """
-import argparse, http.server, os, re, subprocess, sys, threading, time, urllib.request
+import argparse, http.server, json, os, re, subprocess, sys, threading, time, urllib.request
 from playwright.sync_api import sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -84,6 +89,10 @@ def main():
                 ctx = b.new_context(viewport={'width': 1280, 'height': 720})
                 ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=f'http://127.0.0.1:{PORT}')
                 ctx.add_init_script(path=os.path.join(HERE, 'nolock.js'))
+                if name == 'Bravo':
+                    # (window.__cacheFull: this page's content cache refuses everything, as a full one does)
+                    ctx.add_init_script("{ const put = Cache.prototype.put; Cache.prototype.put = function (...a) { return window.__cacheFull"
+                                        " ? Promise.reject(new DOMException('The quota has been exceeded.', 'QuotaExceededError')) : put.apply(this, a); }; }")
                 ctx.add_init_script(f"if (!localStorage.getItem('sharequake:settings')) localStorage.setItem('sharequake:settings', JSON.stringify({{playerName: '{name}'}}))")
                 pg = ctx.new_page()
                 log = []
@@ -148,7 +157,7 @@ def main():
             check('the lobby\'s boxes, in ShareDoom\'s order', order == ['players', 'buttons', 'chat', 'map', 'room', 'settings'], ', '.join(order))
             check('the host\'s buttons: Start, Options, Leave', panel(A, 'buttons')['labels'] == ['Start', 'Options', 'Leave'], panel(A, 'buttons')['labels'])
             check('the room box: Copy link', panel(A, 'room')['labels'] == ['Copy link'], panel(A, 'room')['labels'])
-            want = ['Mode', 'Game', 'Episode', 'Map', 'Bots', 'Bot skill', 'Frag limit', 'Time limit', 'Weapons stay', 'Autohop allowed', 'Privacy']
+            want = ['Mode', 'Game', 'Episode', 'Map', 'Bots', 'Bot skill', 'Frag limit', 'Time limit', 'Weapons stay', 'Quad drop', 'Allow exit', 'Autohop allowed', 'Privacy']
             check('the game box: the room\'s settings in order, then its privacy', panel(A, 'settings')['labels'] == want, panel(A, 'settings')['labels'])
             check('the host edits them', not panel(A, 'settings')['readonly'], panel(A, 'settings')['readonly'])
             check('the player list: the host, crowned, Host and You', panel(A, 'players')['tags'][:1] == [['Alpha', ['host', 'you']]]
@@ -262,6 +271,68 @@ def main():
             back = wait(B, lambda: B.evaluate('window.__shell.state') == 'title' and in_lobby(B), 30)
             check('the host ends the game: B is back in the room', back)
             check('after the game B says ready again', wait(B, lambda: ['Charlie', ['notready', 'you']] in panel(B, 'players')['tags'], 5), panel(B, 'players')['tags'])
+
+            def room_game(settings, label):
+                """A game from the room with B waiting in it, ready: both play. Returns the log marks."""
+                A.evaluate('(s) => window.__shell.session.settings(s)', settings)
+                wait(B, lambda: all(B.evaluate('(k) => JSON.stringify(window.__shell.session.room.settings[k])', k) == json.dumps(v) for k, v in settings.items()), 10)
+                B.wait_for_timeout(300)
+                click(B, 'buttons', 'Ready')
+                wait(A, lambda: 'Start' not in panel(A, 'buttons')['disabled'], 5)
+                marks = (len(logs[0]), len(logs[1]))
+                click(A, 'buttons', 'Start')
+                check(f'{label}: A hosts it', wait(A, lambda: A.evaluate('window.__shell.state') == 'game', 90))
+                ok = wait(A, lambda: any(re.search(r'Charlie (entered the game|joined the server)', l) for l in logs[0][marks[0]:]), 120)
+                check(f'{label}: B, waiting in the room, is in the game too', ok and B.evaluate('window.__shell.state') == 'game',
+                      B.evaluate('window.__shell.state') + ' / ' + ' | '.join(l.strip() for l in logs[1][marks[1]:] if l.strip())[-300:])
+                return marks
+
+            def end_game(label):
+                A.evaluate('window.__shell.session.ended()')
+                check(f'{label}: the host ends it, both are back in the room', wait(B, lambda: B.evaluate('window.__shell.state') == 'title' and in_lobby(B), 30)
+                      and wait(A, lambda: A.evaluate('window.__shell.state') == 'title' and in_lobby(A), 30))
+
+            def host_says(cmd):
+                n = len(logs[0])
+                A.evaluate('(c) => window.__shell.engine.command(c)', cmd)
+                A.wait_for_timeout(1200)
+                return ' '.join(logs[0][n:])
+
+            # ---- Team Fortress from the room: B waits in the lobby (ready) when the host starts. B's
+            # content cache is full (a phone's, a private window's): the TF content must not have to fit ----
+            B.evaluate('window.__cacheFull = true')
+            marks = room_game({'mode': 'tf', 'game': 'tf', 'ep': 'tf', 'map': 'well6', 'bots': 2, 'fraglimit': 0, 'timelimit': 0}, 'Team Fortress')
+            check('Team Fortress: B plays TF (its welcome in B\'s console)', wait(B, lambda: any('TeamFortress' in l for l in logs[1][marks[1]:]), 30))
+            check('Team Fortress: B was not left on the lobby ("Could not start the game")', not B.evaluate('/Could not/.test((window.__shell.menu.screen?.panels?.() || []).flatMap((p) => p.items || []).filter((i) => i.type === "para").map((i) => i.text).join(" | "))'))
+            B.evaluate('window.__cacheFull = false')
+            end_game('Team Fortress')
+
+            # ---- deathmatch with the host's and B's settings apart (shareware look, skin, music), both
+            # ways; the rotation from the chosen map; Quad drop; a joiner announcing another game name ----
+            look = "(p) => import('/src/shell/settings.js').then((m) => m.update(p))"
+            A.evaluate(look, {'look': True})
+            B.evaluate(look, {'look': False, 'skin': 'ares', 'randomMusic': False})
+            marks = room_game({'mode': 'dm', 'game': 'shareware', 'ep': 'e1', 'map': 'e1m2', 'bots': 1, 'quadDrop': True}, 'look on (host) / off (B)')
+            cycle = (A.evaluate("new TextDecoder().decode(window.__shell.engine.readFile('qw/mapcycle.txt') || new Uint8Array())") or '').split()
+            check('the room\'s rotation: from e1m2 in the episode\'s order, wrapping round', cycle == [f'e1m{i}' for i in (2, 3, 4, 5, 6, 7, 8, 1)], cycle)
+            check('the room\'s Quad drop on: serverinfo dq 1', re.search(r'\bdq\s+1\b', host_says('serverinfo')) is not None)
+            # (an engine whose game name differs, as one that fell back to FTE's: the host's server takes it)
+            n0, n1 = len(logs[0]), len(logs[1])
+            B.evaluate("window.__shell.engine.command('disconnect; com_protocolname FTE; reconnect')")
+            back = wait(A, lambda: any(re.search(r'Charlie (entered the game|joined the server)', l) for l in logs[0][n0:]), 60)
+            mism = [l for l in logs[1][n1:] if 'mismatch' in l.lower()]
+            check('B announcing another game name ("FTE") still gets in (no "Game mismatch")', back and not mism, mism[:1])
+            end_game('look on / off')
+            A.evaluate(look, {'look': False})
+            B.evaluate(look, {'look': True, 'skin': '', 'randomMusic': True})
+            room_game({'mode': 'dm', 'game': 'shareware', 'ep': 'e1', 'map': 'e1m3', 'bots': 1, 'quadDrop': False}, 'look off (host) / on (B)')
+            check('Quad drop off: serverinfo dq 0', re.search(r'\bdq\s+0\b', host_says('serverinfo')) is not None)
+            # a joiner turned away (an older host's "Game mismatch") goes back to the room and says why
+            B.evaluate("window.__shell.onLog?.('Game mismatch: This is a FTE-Quake server but you are using FTE')")
+            told = wait(B, lambda: B.evaluate('window.__shell.state') == 'title' and in_lobby(B)
+                        and B.evaluate('/Could not join the game: Game mismatch/.test((window.__shell.menu.screen?.panels?.() || []).flatMap((p) => p.items || []).filter((i) => i.type === "para").map((i) => i.text).join(" | "))'), 30)
+            check('a joiner the server turns away is back in the room, with the reason', told)
+            end_game('look off / on')
             b.close()
     finally:
         if srv_proc:

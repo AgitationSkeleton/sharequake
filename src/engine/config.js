@@ -39,6 +39,8 @@ const FIXED = [
   'sv_public 0', 'sv_port_rtc ""', 'net_ice_broker ""',    // no outside servers unless a room says so
   'cl_downloads 1', 'allow_download 0',                    // our games' content comes from the shell; a server the
                                                            // player joins may send its own maps (catalog maps: main.js)
+  'cl_download_mapsrc ""',            // (FTE's Quake default, maps.quakeworld.nu, made `map x` ask "Download map x?" before
+                                      // the shell could fetch it, and then failed: the shell's needMap fetches every map)
   'pausable 1',                       // local games pause under the shell's menu (online rooms: 0)
   'qw_bot_nav_autogen 0',             // no bot nav meshes unless a game has bots (skirmish, saver: 1): a
                                       // single-player level change spent minutes building one

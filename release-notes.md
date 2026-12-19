@@ -1,18 +1,21 @@
-The first release of ShareQuake: Quake in the browser, on PC and on Android, for one to four
-players on a screen and up to sixteen online.
+### Mods
+- A **Mods** screen, as ShareDoom's workshop. Curated: **Arcane Dimensions**, **DM4 Jam**, **Prodigy SE** and **Block-Quake**, each fetched from its original archive as you play and kept for offline play. Available: browse Quaddicted's database and subscribe to its mods.
+- Maps download as the game reaches them, with no "Download map?" prompt: LibreQuake levels, curated maps and `map` from the console.
 
-- **Single player:** the Quake shareware, LibreQuake and Prodigy SE. Maps download as you reach
-  them; Download all fetches LibreQuake for offline play.
-- **Skirmish** against up to 15 bots: deathmatch, team deathmatch and Team Fortress 2.9, with
-  frag or score and time limits, weapons stay (on by default) and autohop.
-- **Splitscreen** for 2 to 4 players, versus or co-op, each on keyboard and mouse, a gamepad or
-  the touch screen (Facing: player 2 turned to sit opposite).
-- **Online rooms** with join codes and links (?join=CODE), for up to 16 players; bots never fill
-  a room. Options are open from the room.
-- **Team Fortress** with its own key bindings, on Team Fortress Classic's keys by default; your
-  field of view stays yours.
-- **Look:** a CRT filter, the crosshair (off by default) with its style, colour, opacity and
-  size, the weapon's field of view, position and size, player colours drawn in their colours.
-- **Music:** LibreQuake's soundtrack, and its level music at random on maps without music.
-- Online high scores, a screensaver, touch controls and gamepads; the Android app takes
-  Bluetooth and USB gamepads and a keyboard and mouse.
+### Rooms and skirmish
+- **Allow exit** (on by default): turn it off and a level's exit does nothing; frag and time limits still end the map.
+- **Quad drop** (off by default): a player killed with the Quad drops it for someone else to pick up.
+- The map rotation carries on from the map you chose, in the list's order, instead of going back to the first.
+- Team Fortress from a room: players waiting in the lobby now go into the game with the host instead of staying on the lobby.
+- Joining no longer fails with "Game mismatch: This is a FTE-Quake server but you are using FTE". If the host's server turns you away, you're back in the room with the reason.
+- The lobby shows each player's chosen skin.
+
+### Touch
+- Look up and down on every control scheme: the turn stick's up and down, a swipe on free screen, and Fire dragged.
+- Team Fortress by touch: team and class pickers (class pictures in your team's colours), the Spy's disguise menu, the Engineer's build menu, and buttons for each class's actions.
+- The weapon picker shows each weapon as you hold it, greyed out when you lack it and red when you're out of ammo; in Team Fortress, your class's weapons.
+- The turn stick no longer jumps to the Fire button when your thumb lifts for a moment or lands with the fire finger.
+- Touch splitscreen for two has an **Orientation** setting: Portrait holds the phone upright with a player at each end and one view above the other; Landscape keeps the views side by side; Auto follows how you hold the phone.
+
+### Look
+- With the shareware look on, LibreQuake's games use Quake's own words ("Quad Damage", "no weapon.", "entered the game").

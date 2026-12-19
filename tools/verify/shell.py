@@ -70,7 +70,7 @@ def main():
 
         choose('Singleplayer')
         page.wait_for_timeout(500)
-        check('singleplayer: games, skirmish games, curated maps', all(x in labels() for x in ('Quake Shareware', 'LibreQuake', 'Deathmatch', 'Team Fortress', 'Maps', 'Load Game')) and 'Prodigy SE' not in ' '.join(labels()), ', '.join(labels()))
+        check('singleplayer: games, skirmish games, Mods', all(x in labels() for x in ('Quake Shareware', 'LibreQuake', 'Deathmatch', 'Team Fortress', 'Mods', 'Load Game')) and 'Prodigy SE' not in ' '.join(labels()), ', '.join(labels()))
         choose('Deathmatch')
         page.wait_for_timeout(500)
         check('skirmish screen: game, episode, map', labels()[:3] == ['Game', 'Episode', 'Map'] and 'Start' in labels() and 'Autohop allowed' in labels(), ', '.join(labels()))

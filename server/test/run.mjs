@@ -81,6 +81,14 @@ try {
   const set = await until(() => ofType(b, 'room').find((m) => m.room.settings.map === 'ztndm3'));
   ok(set && set.room.settings.mode === 'team' && set.room.settings.bots === 4 && set.room.settings.game === 'curated' && set.room.settings.ep === 'dm' && set.room.settings.coopEp === 'e2' && set.room.settings.autohop === true && set.room.settings.weaponsStay === false, 'only the host sets the game (game, episode, map, autohop, weapons stay)');
   await sleep(300);
+  // Quad drop: off in a new room; the host turns it on; anything but true/false is ignored
+  ok(wa.room.settings.quadDrop === false, 'a new room: Quad drop off');
+  ok(wa.room.settings.allowExit === true, 'a new room: Allow exit on');
+  a.send(JSON.stringify({ type: 'settings', quadDrop: true }));
+  ok(await until(() => ofType(b, 'room').find((m) => m.room.settings.quadDrop === true)), 'the host turns Quad drop on: everyone sees it');
+  a.send(JSON.stringify({ type: 'settings', quadDrop: 'yes', bots: 5 }));
+  const qd = await until(() => ofType(b, 'room').find((m) => m.room.settings.bots === 5));
+  ok(qd && qd.room.settings.quadDrop === true, 'a bad Quad drop value is ignored');
   const list = await (await fetch(SERVER + '/lobbies')).json();
   ok(list.rooms.some((r) => r.code === made.code && r.players === 2 && r.game.map === 'ztndm3'), 'the master server lists the room');
 
@@ -95,6 +103,17 @@ try {
   b.send(JSON.stringify({ type: 'profile', name: 'alpha', top: 99 }));
   const dup = await until(() => ofType(a, 'room').find((m) => m.room.members.find((x) => x.id === wb.you)?.name === 'alpha-2'));
   ok(dup && dup.room.members.find((x) => x.id === wb.you).top === 4, 'a taken name gets a number; a bad colour is ignored');
+  // the skin: the lobby draws it as the player's portrait; a bad one is ignored, '' is the game's own
+  b.send(JSON.stringify({ type: 'profile', skin: 'purpletron' }));
+  const sk = await until(() => ofType(a, 'room').find((m) => m.room.members.find((x) => x.id === wb.you)?.skin === 'purpletron'));
+  ok(sk && sk.room.members.find((x) => x.id === wa.you).skin === '', 'a skin from Options: everyone sees it; a member without one has the game\'s own (\'\')');
+  b.send(JSON.stringify({ type: 'profile', skin: '../Evil Skin' }));
+  b.send(JSON.stringify({ type: 'profile', skin: 'x'.repeat(33) }));
+  b.send(JSON.stringify({ type: 'profile', top: 5 }));
+  const badSkin = await until(() => ofType(a, 'room').find((m) => m.room.members.find((x) => x.id === wb.you)?.top === 5));
+  ok(badSkin && badSkin.room.members.find((x) => x.id === wb.you).skin === 'purpletron', 'a bad skin (not a skin id, too long) is ignored');
+  b.send(JSON.stringify({ type: 'profile', skin: '' }));
+  ok(await until(() => ofType(a, 'room').find((m) => m.room.members.find((x) => x.id === wb.you)?.skin === '' && m.room.members.find((x) => x.id === wb.you)?.top === 5)), 'back to the game\'s own skin');
 
   // ---- bots never fill a room: 15 bots and 16 people still get in ----
   const full = await (await fetch(SERVER + '/rooms', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Bots room' }) })).json();
@@ -160,6 +179,14 @@ try {
   ok(notListed.status === 403, 'the pass-through takes only its listed sources');
   const noOrigin2 = await fetch(SERVER + '/fetch?url=' + encodeURIComponent('https://www.quaddicted.com/files/by-sha256/54/549668ad72f070d8616913320623ec1d7fc5d7fb7fcf91fce88ea694ad22545b/prodigy_se.zip'));
   ok(noOrigin2.status === 403, 'the pass-through serves only the game\'s pages');
+  const fake = await fetch(SERVER + '/fetch?url=' + encodeURIComponent('https://www.quaddicted.com/files/by-sha256/00/549668ad72f070d8616913320623ec1d7fc5d7fb7fcf91fce88ea694ad22545b/prodigy_se.zip'), { headers: { Origin: ORIGIN } });
+  ok(fake.status === 403, 'a Quaddicted address whose folder is not its sha256\'s is refused');
+  const notZip = await fetch(SERVER + '/fetch?url=' + encodeURIComponent('https://www.quaddicted.com/files/by-sha256/54/549668ad72f070d8616913320623ec1d7fc5d7fb7fcf91fce88ea694ad22545b/x.exe'), { headers: { Origin: ORIGIN } });
+  ok(notZip.status === 403, 'only zip archives pass through');
+  // (one small ranged request to Quaddicted: the first 4 bytes of Prodigy SE's zip)
+  const ranged = await fetch(SERVER + '/fetch?url=' + encodeURIComponent('https://www.quaddicted.com/files/by-sha256/54/549668ad72f070d8616913320623ec1d7fc5d7fb7fcf91fce88ea694ad22545b/prodigy_se.zip'), { headers: { Origin: ORIGIN, Range: 'bytes=0-3' } });
+  const head = new Uint8Array(await ranged.arrayBuffer());
+  ok(ranged.status === 206 && head.length === 4 && head[0] === 0x50 && head[1] === 0x4b, `a Range request passes through (${ranged.status}, ${head.length} bytes)`);
   b.close();
 
   // ---- High Scores ----

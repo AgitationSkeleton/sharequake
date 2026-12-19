@@ -12,6 +12,9 @@ import { engineConfig, GAME_SETUP } from '../engine/config.js';
 import { configure, gameFiles, sharewarePak, fetchPinned, onProgress, mapKnown, randomMusicFiles } from '../content/loader.js';
 import { TouchControls } from '../input/touch.js';
 import { TouchSeats } from '../input/touchseats.js';
+import { TfTouch } from '../input/tftouch.js';
+import { holdOrientation } from '../input/orientation.js';
+import { weaponPic } from './weaponpic.js';
 import { initOffline } from '../offline/offline.js';
 import { initRecords } from './records.js';
 import { Saver } from './saver.js';
@@ -61,7 +64,7 @@ export async function startGame(spec, { title = false } = {}) {
   finally { if (ticket === app.starting) showLoading(false); }
 }
 /** LibreQuake's music: its own games always, the shareware (its title too) when the option is on. */
-const musicFor = (spec) => spec.music ?? ((spec.game === 'librequake' || (spec.game === 'shareware' && settings.lqMusic)) ? 'maps' : []);
+const musicFor = (spec) => spec.music ?? ((spec.game === 'librequake' || spec.game === 'mod' || (spec.game === 'shareware' && settings.lqMusic)) ? 'maps' : []);
 async function startGameNow(spec, title, ticket) {
   // maps are fetched as the game reaches them (the first one now, the next one in the background,
   // the rest when a level change asks): rooms bring every map along, as each player needs them
@@ -70,7 +73,7 @@ async function startGameNow(spec, title, ticket) {
   const now = lazy ? [...new Set([...all.filter((m, i) => i === 0 || !mapKnown(app.index, spec, m)), ...(spec.need || [])])] : all;
   const { files, args } = await gameFiles(app.index, {
     game: spec.game, maps: now, from: spec.from || '', skins: spec.skins || skinsFor(),
-    overlay: settings.look, music: musicFor(spec),
+    overlay: settings.look, music: musicFor(spec), mod: spec.mod, card: spec.card,
   });
   const rm = title ? null : await randomMusic(spec);
   for (const [path, v] of Object.entries(rm?.files || {})) files[path] ??= v;
@@ -81,7 +84,7 @@ async function startGameNow(spec, title, ticket) {
   const holder = {};
   const eng = await Engine.start({
     host, files,
-    needMap: mapFetcher(spec, holder, lazy),
+    needMap: mapFetcher(spec, holder),
     args: [...args, '+exec', 'sharequake.cfg', ...(spec.args || [])],
     onLog: (t) => { console.log(t); app.records?.line(t); app.saver?.line(t); app.onLog?.(t); },   // (the console too, as the engine always printed there)
     onQuit: () => { if (app.engine === eng) toTitle(); },
@@ -100,6 +103,7 @@ async function startGameNow(spec, title, ticket) {
     eng.inputOff = true;
     app.touch?.stop();
     app.touchSeats?.stop();
+    holdOrientation(null);
     setState('title');
   } else if (spec.saver) {
     // the screensaver: watched, never played (no input reaches the engine; Esc, Start or a tap pauses)
@@ -115,11 +119,17 @@ async function startGameNow(spec, title, ticket) {
     // splitscreen a set for each player who chose Touch (src/input/touchseats.js; Facing turns
     // player 2's view round: the CRT pass draws it, crt.js)
     const seats = spec.seats || [];
+    app.tfTouch?.reset();
     if (seats.length <= 1) { app.touchSeats.stop(); app.touch.start(); }
     else {
       app.touch.stop();
-      app.touchSeats.start(seats.map((p, i) => p.device || settings.seats[i]), settings.splitLayout === 'facing');
+      app.touchSeats.start(seats.map((p, i) => p.device || settings.seats[i]), settings.splitLayout === 'facing', settings.splitOrient);
     }
+    // touch splitscreen's Orientation: the device held that way where it can be, the engine's two
+    // views laid out for it in any case (view.c sharequake_split_orient; seatviews.js)
+    const orient = app.touchSeats.active ? app.touchSeats.orient : 'auto';
+    holdOrientation(app.touchSeats.active && seats.length === 2 ? orient : null);
+    eng.mod._sharequake_split_orient?.(orient === 'landscape' ? 1 : orient === 'portrait' ? 2 : 0);
     app.crt?.apply();
   }
   return eng;
@@ -129,7 +139,7 @@ async function startGameNow(spec, title, ticket) {
 
 /** The map's own files (BSP, lighting, nav mesh, its music), from the cache or the network. */
 async function mapFiles(spec, name) {
-  const { files } = await gameFiles(app.index, { game: spec.game, maps: [name], from: spec.from || '', base: false, music: musicFor(spec) });
+  const { files } = await gameFiles(app.index, { game: spec.game, maps: [name], from: spec.from || '', base: false, music: musicFor(spec), mod: spec.mod, card: spec.card });
   const out = {};
   for (const [path, v] of Object.entries(files)) {
     try { out[path] = await v; } catch (e) { if (path.endsWith('.bsp')) throw e; }   // (a missing extra is no reason to stop)
@@ -137,17 +147,20 @@ async function mapFiles(spec, name) {
   return out;
 }
 /**
- * The engine's needMap: fetch, add, rerun the level change (the game carries on meanwhile). A
- * server the player connected to (cl_parse.c: cmd 'reconnect') gets any map of the catalog's, in
- * whatever game this is: its own maps download from the server itself (cl_downloads).
+ * The engine's needMap: fetch, add, rerun the level change (the game carries on meanwhile). Every
+ * game: single player, skirmish, a room's host (its maps come along at the start, any other one the
+ * game changes to is fetched the same way) and the screensaver. A server the player connected to
+ * (cl_parse.c: cmd 'reconnect': a room's member) gets the map from this game's own set (a mod's
+ * level), else from the catalog's, never from the server. FTE's own "Download map?" prompt never
+ * shows: config.js leaves it no source (cl_download_mapsrc).
  */
-function mapFetcher(gameSpec, holder, lazy) {
+function mapFetcher(gameSpec, holder) {
   const busy = new Set();
   return (name, cmd) => {
     const outside = cmd === 'reconnect';
-    const spec = !outside ? gameSpec
+    const spec = !outside || mapKnown(app.index, gameSpec, name) ? gameSpec
       : { game: app.index.maps.some((k) => k.map === name && k.set === 'tf') ? 'tf' : 'dm', from: '' };
-    if (!(lazy || outside) || !mapKnown(app.index, spec, name)) return false;
+    if (!mapKnown(app.index, spec, name)) return false;
     if (busy.has(name)) return true;
     busy.add(name);
     const bar = holder.eng && holder.eng === app.engine;
@@ -420,6 +433,13 @@ async function boot() {
     onMenu: () => openMenu(app.S.pause()),
     sound: uiSound,
     saveLayout: (l) => update({ touchLayout: l }),
+    // Team Fortress's pickers and buttons (src/input/tftouch.js): the one-player controls in a TF game
+    tf: (tc) => (app.tfTouch?.wanted(tc) ? app.tfTouch : null),
+    // the weapon picker: the player's stats and class (the engine's), each weapon's picture (weaponpic.js)
+    stat: (seat, n) => app.engine?.stat(seat, n) ?? null,
+    seatText: (seat, which) => app.engine?.seatText(seat, which) ?? '',
+    game: () => app.game,
+    weaponPic: (model) => weaponPic(app, model),
     // a mouse clicked on the touch controls (a phone or tablet with a mouse plugged in): the mouse
     // plays. The one-player controls hide until the next touch (unless set to Always).
     mouse: () => {
@@ -430,6 +450,7 @@ async function boot() {
   };
   app.touch = new TouchControls(host, touchHooks);
   app.touchSeats = new TouchSeats(host, touchHooks);
+  app.tfTouch = new TfTouch(app, host);
   app.editTouchLayout = () => app.touch.edit(() => app.menu.render());
   addEventListener('resize', () => app.menu.fit());
   app.index = await loadIndex();

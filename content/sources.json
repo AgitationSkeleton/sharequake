@@ -53,6 +53,49 @@
       "fetch": { "build": "https://www.quaddicted.com/files/mirrors/ftp.planetquake.com/teamfortress/tf29qw.zip" }
     }
   ],
+  "mods": [
+    {
+      "id": "prodigy", "kind": "episode", "package": "prodigy_se", "title": "Prodigy SE", "author": "Dario Casali", "year": 1997,
+      "gamedir": "pse", "start": "start", "base": "librequake",
+      "description": "Medieval and base episode: four medium-sized maps, a start map and a secret level. Hard.",
+      "note": "The package above (game 'prodigy' in the loader)."
+    },
+    {
+      "id": "ad", "kind": "episode", "title": "Arcane Dimensions", "version": "1.81", "author": "Simon \"sock\" O'Callaghan and the AD team", "year": 2020,
+      "gamedir": "ad", "start": "start", "base": "librequake", "desktop": true,
+      "description": "An alternative universe of Quake: new monsters, weapons and effects across dozens of huge maps reached from its start map.",
+      "license": "readme: the QC is GPL; \"Do not use the AD (Arcane Dimension) name for your own mod\"; no grant to rehost the assets. Passed through from Quaddicted on request, never stored on our site",
+      "page": "https://www.quaddicted.com/reviews/ad_v1_80p1final.html",
+      "source": { "proxy": "https://www.quaddicted.com/files/by-sha256/7a/7ad993da6c760c446ca31fad71e9f5b6c9eee99b6354f161aa746b572fe70a7d/ad_v1_80p1final.zip",
+        "size": 320914417, "sha1": "69ecf8938e53267bae11a0bdb3b6692d3ca1c7f5", "sha256": "7ad993da6c760c446ca31fad71e9f5b6c9eee99b6354f161aa746b572fe70a7d" },
+      "keep": "^pak[02]\\.pak$", "split": { "pak1.pak": "^maps/" }, "skip": "\\.(map|pts)$",
+      "note": "1.81 (ad_v1_80p1final.zip, the release ModDB also carries). pak0 (270 MB: art, models, sounds) and pak2 (22 MB: the 1.81 progs and patched maps) go whole; pak1's levels become a file each, so a game holds its base and the level it is on. The first game downloads 306 MB of the archive (pak0-2, ranged): desktop only."
+    },
+    {
+      "id": "dm4jam", "kind": "episode", "title": "DM4 Jam", "author": "dumptruck_ds and 22 mappers", "year": 2018,
+      "gamedir": "dm4jam", "start": "start", "base": "librequake",
+      "description": "22 single-player maps inspired by DM4, The Bad Place, chosen from a start map.",
+      "license": "readme: electronic distribution at no charge, unmodified, with its text file. Passed through from Quaddicted on request, never stored on our site",
+      "page": "https://www.quaddicted.com/reviews/dm4jam.html",
+      "source": { "proxy": "https://www.quaddicted.com/files/by-sha256/ed/ed67bde135d884b0c161f4e78dc1c68f1796a6b047b535a20f568a9698904ec3/dm4jam.zip",
+        "size": 67467008, "sha1": "7d89d30118518f39728f006769296a22bddf4a53", "sha256": "ed67bde135d884b0c161f4e78dc1c68f1796a6b047b535a20f568a9698904ec3" },
+      "keep": "^(gfx|maps|progs|sound|music|textures)/", "skip": "\\.(map|jmf)$",
+      "note": "Loose files in the zip: each one is a ranged request of its own (the map sources, demos and docs stay out). Runs on id1's progs (LibreQuake's)."
+    },
+    {
+      "id": "blockquake", "kind": "tc", "title": "Block-Quake", "version": "1.1 (vanilla)", "author": "Kebby_Quake", "year": 2022,
+      "gamedir": "blockquake", "start": "start", "base": "shareware", "maps": ["start", "e1m1", "e1m2", "e1m3", "e1m4", "e1m5", "e1m6", "e1m7", "e1m8", "blocky_devroom_vanilla_v4"],
+      "description": "Quake's monsters, weapons and items rebuilt from plastic blocks, over the shareware episode (and its own test room).",
+      "license": "AGPL-3.0 (the author's GitHub repository). Fetched by the page from GitHub at a pinned commit (CORS *), never stored on our site",
+      "page": "https://kebby-quake.itch.io/block-quake",
+      "source": { "github": { "repo": "Kebby-Quake/block-quake", "commit": "0899e80d8537818986e12ee4d44f3a18972c5051", "dir": "blockquake_vanilla1.1" } },
+      "note": "The itch.io page's download (blockquake_vanilla.pak) is a signed, expiring CDN link behind a POST: not a stable source. The author's own \"No Paks\" GitHub release of the same version 1.1 is."
+    }
+  ],
+  "not_included": [
+    { "id": "quake15", "title": "Quake 1.5", "page": "https://www.moddb.com/mods/quake-15",
+      "why": "Built for DarkPlaces (its engine ships with it), needs the registered Quake's data, and comes as a 394 MB solid .7z (Q15_PublicBeta1.7z) plus .7z patches from ModDB, whose downloads are expiring mirror links: no pinned source, no 7z reader in the page, and no registered data to run on." }
+  ],
   "skins": [
     { "id": "tf_scout", "pcx": "tf_scout.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_scout.pcx" },
     { "id": "tf_snipe", "pcx": "tf_snipe.pcx", "from": "tf28 fortress/pak0.pak", "alt_runtime": "https://raw.githubusercontent.com/FortressOne/assets/master/fortress/skins/tf_snipe.pcx" },

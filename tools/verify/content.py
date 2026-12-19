@@ -22,8 +22,8 @@ BOTS = '+set qw_bot_quota 3 +set qw_bot_quota_mode 0 +set fraglimit 0 +set timel
 CASES = [
     # name, query, engine args, what must appear in the console
     ('shareware', 'game=shareware', '+map e1m1', ['entered the game']),
-    ('librequake', 'game=librequake&maps=lq_e1m1&music=2', '+set qw_bot_nav_autogen 0 +map lq_e1m1', ['joined the server']),
-    ('dm', 'game=dm&maps=ztndm3,lqdm1&skins=tf,tron', f'+set deathmatch 1 {BOTS} +set qw_bot_nav_autogen 0 +setinfo skin tron +map ztndm3', ['joined the server']),
+    ('librequake', 'game=librequake&maps=lq_e1m1&music=2', '+set qw_bot_nav_autogen 0 +map lq_e1m1', ['entered the game']),
+    ('dm', 'game=dm&maps=ztndm3,lqdm1&skins=tf,tron', f'+set deathmatch 1 {BOTS} +set qw_bot_nav_autogen 0 +setinfo skin tron +map ztndm3', ['entered the game']),
     ('tf', 'game=tf&maps=2fort5r,border1', f'+set deathmatch 3 +set teamplay 21 {BOTS} +set qw_bot_nav_autogen 0 +map border1', ['entered the game']),
     ('prodigy', 'game=prodigy', '+set coop 1 +set qw_bot_nav_autogen 0 +map p_se_1', ['joined the server']),
 ]

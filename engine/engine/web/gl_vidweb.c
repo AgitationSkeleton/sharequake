@@ -827,6 +827,30 @@ EMSCRIPTEN_KEEPALIVE int sharequake_scoreboard(int seat, int field)
 	extern int SQ_Scoreboard(int seat, int field);
 	return SQ_Scoreboard(seat, field);
 }
+//[sharequake] a seat's stats (STAT_ITEMS, the ammo, health...), for the touch weapon picker (src/input/touch.js)
+EMSCRIPTEN_KEEPALIVE int sharequake_stat(int seat, int stat)
+{
+	if (seat < 0 || seat >= MAX_SPLITS || stat < 0 || stat >= MAX_CL_STATS)
+		return 0;
+	return cl.playerview[seat].stats[stat];
+}
+//[sharequake] a seat's text, character i of it (0 past the end), for the touch weapon picker: which 0 its
+//player's skin (userinfo; Team Fortress sets it to the class's), 1 its view model's name
+EMSCRIPTEN_KEEPALIVE int sharequake_seat_text(int seat, int which, int i)
+{
+	const char *s = NULL;
+	playerview_t *pv;
+	if (seat < 0 || seat >= MAX_SPLITS || i < 0)
+		return 0;
+	pv = &cl.playerview[seat];
+	if (which == 0 && pv->playernum >= 0 && pv->playernum < cl.allocated_client_slots && pv->playernum < MAX_CLIENTS)
+		s = InfoBuf_ValueForKey(&cl.players[pv->playernum].userinfo, "skin");
+	else if (which == 1 && pv->stats[STAT_WEAPONMODELI] > 0 && pv->stats[STAT_WEAPONMODELI] < MAX_PRECACHE_MODELS)
+		s = cl.model_name[pv->stats[STAT_WEAPONMODELI]];
+	if (!s || i >= (int)strlen(s))
+		return 0;
+	return (unsigned char)s[i];
+}
 void INS_Shutdown (void)
 {
 }

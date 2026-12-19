@@ -121,10 +121,10 @@ def main():
             log.clear()
             page.evaluate(START, [seats, devices])
             t0 = time.time()
-            while time.time() - t0 < 60 and sum('joined the server' in l for l in log) < len(seats):
+            while time.time() - t0 < 60 and sum(('joined the server' in l or 'entered the game' in l) for l in log) < len(seats):
                 page.wait_for_timeout(300)
             page.wait_for_timeout(1500)
-            return sum('joined the server' in l for l in log) >= len(seats)
+            return sum(('joined the server' in l or 'entered the game' in l) for l in log) >= len(seats)
 
         def drives(name, n, act, seat):
             d = turned(n, act)

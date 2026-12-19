@@ -11,13 +11,14 @@ Checks:
   their box on the phone;
 - 2 players on Touch, Same way: a set of controls over each seat's half; player 1's turn stick
   turns player 1 only, player 2's turns player 2 only, and both at once (two fingers, one in each
-  half, in one touch event) turn both; each seat's pad is pinned to its seat;
+  half, in one touch event) turn both; each seat's pad is pinned to its seat; a turn stick held down
+  looks its player down only (pitch: sharequake_seat_angle axis 0);
 - Facing (switched on in the same game): player 2's half of the picture is the Same way picture
   turned 180 degrees (pixels), player 1's is unchanged; player 2's controls are turned too (its
   turn stick, touched where it now shows, turns player 2 only);
 - the Modern layout (swipe look, the engine's sharequake_seat_touch_look), a game started Facing:
   the pass and the controls are turned from the start; a swipe in player 2's half turns player 2
-  only, one in each half at once turns both;
+  only, one in each half at once turns both; a swipe down in player 2's half looks player 2 down only;
 - Keyboard + mouse and Touch together: the keyboard turns player 1, touch player 2.
 """
 import argparse, os, sys, threading, time
@@ -135,11 +136,11 @@ def main():
             log.clear()
             page.evaluate(START, [devices, layout, scheme])
             t0 = time.time()
-            while time.time() - t0 < 90 and sum('joined the server' in l for l in log) < len(devices):
+            while time.time() - t0 < 90 and sum(('joined the server' in l or 'entered the game' in l) for l in log) < len(devices):
                 page.wait_for_timeout(300)
             wait(page, lambda: page.evaluate(f'[...Array({len(devices)}).keys()].every(s => __shell.engine.mod._sharequake_seat_ready(s))'), 30)
             page.wait_for_timeout(1500)
-            return sum('joined the server' in l for l in log) >= len(devices)
+            return sum(('joined the server' in l or 'entered the game' in l) for l in log) >= len(devices)
 
         def hud(seat, name):
             """A seat's control's centre in page coordinates (a turned seat's layer is turned)."""
@@ -172,6 +173,21 @@ def main():
             ok = all((d[s] > 15) if s in want else (d[s] < 2) for s in range(2))
             check(name, ok, 'turned ' + ', '.join(f'p{s + 1} {x:.0f}' for s, x in enumerate(d)))
 
+        def pitches():
+            return [page.evaluate(f'__shell.engine.mod._sharequake_seat_angle({s}, 0)') for s in range(2)]
+
+        def looks(name, points, want):
+            """want: the seats that should look down (pitch up: Quake's grows looking down)."""
+            p0 = pitches()
+            hold(points, 700)
+            d = [p - q for p, q in zip(pitches(), p0)]
+            ok = all((d[s] > 8) if s in want else (abs(d[s]) < 1) for s in range(2))
+            check(name, ok, 'pitch ' + ', '.join(f'p{s + 1} {x:+.1f}' for s, x in enumerate(d)))
+
+        def stick_down(seat, ident):
+            t = hud(seat, 'turnStick')
+            return (ident, t['x'], t['y'], 0, t['w'] * 0.4 * (-1 if t['turned'] else 1))   # (down on the seat's own screen)
+
         def stick(seat, ident, sign=1):
             t = hud(seat, 'turnStick')
             dx = t['w'] * 0.4 * sign * (-1 if t['turned'] else 1)      # (right on the seat's own screen)
@@ -190,6 +206,8 @@ def main():
         drives("player 1's turn stick turns player 1 only", [stick(0, 1)], {0})
         drives("player 2's turn stick turns player 2 only", [stick(1, 2)], {1})
         drives('both turn sticks at once (one finger in each half) turn both', [stick(0, 1), stick(1, 2)], {0, 1})
+        looks("player 1's turn stick held down looks player 1 down only", [stick_down(0, 1)], {0})
+        looks("player 2's turn stick held down looks player 2 down only", [stick_down(1, 2)], {1})
 
         # ---- Facing, in the same game: the picture's right half turned round, the controls too ----
         page.wait_for_timeout(800)
@@ -231,6 +249,8 @@ def main():
         drives("Modern: a swipe in player 2's half turns player 2 only", [(2, W * 0.6, H * 0.6, -70, 0)], {1})
         drives("Modern: a swipe in player 1's half turns player 1 only", [(1, W * 0.35, H * 0.4, 70, 0)], {0})
         drives('Modern: a swipe in each half at once turns both', [(1, W * 0.35, H * 0.4, 70, 0), (2, W * 0.6, H * 0.6, -70, 0)], {0, 1})
+        # (player 2 is turned: up the page is down on its screen)
+        looks("Modern: a swipe down in player 2's half looks player 2 down only", [(2, W * 0.6, H * 0.6, 0, -70)], {1})
 
         # ---- Keyboard + mouse for player 1, Touch for player 2 ----
         check('Keyboard + mouse and Touch seats joined', start(['kbm', 'touch'], 'same', 1))

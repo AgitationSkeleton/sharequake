@@ -83,6 +83,19 @@ export class Engine {
   /** The same for a splitscreen seat (touch splitscreen: src/input/touchseats.js). */
   seatTouchLook(seat, yaw, pitch) { if (this.running) this.mod._sharequake_seat_touch_look?.(seat, yaw, pitch); }
 
+  /** A seat's stat (STAT_ITEMS, ammo, health: gl_vidweb.c sharequake_stat), or null if the engine cannot say. */
+  stat(seat, n) {
+    const f = this.running && this.mod?._sharequake_stat;
+    return f ? f(seat, n) : null;
+  }
+  /** A seat's text (gl_vidweb.c sharequake_seat_text): 0 its player's skin, 1 its view model; '' if none. */
+  seatText(seat, which) {
+    const f = this.running && this.mod?._sharequake_seat_text;
+    let s = '';
+    for (let i = 0, c; f && i < 64 && (c = f(seat, which, i)); i++) s += String.fromCharCode(c);
+    return s;
+  }
+
   /** Add a file while the game runs (a map fetched as a level change reached it). */
   addFile(path, bytes) { if (this.running && !this.mod.hasFile(path)) this.mod.addFile(path, bytes); }
   /** Take a file out while the game runs (music turned off); fs_flush makes the engine see it gone. */

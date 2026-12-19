@@ -1,7 +1,8 @@
 // The online room's lobby and Multiplayer > Find game, as ShareDoom's (its src/shell/lobby/): one
 // screen of Quake boxes (menu.js `panels`, the layouts in style.css).
 //
-//   players   the room's people in their shirt and pants colours: host crown, Host / Ready / Not
+//   players   the room's people in their shirt and pants colours, each with a portrait of their skin
+//             on the player model (as ShareDoom's status bar faces): host crown, Host / Ready / Not
 //             ready, You; then the bots, who fill the free places (a person joining takes a bot's)
 //   buttons   Join game / Start / Ready, Options, Leave, and why Start waits
 //   chat      the room's chat log and a line to type in
@@ -14,8 +15,11 @@
 // come from screens.js (L below).
 
 import { clone } from './theme.js';
+import { skinIcon } from './skinpic.js';
 
 const MODE_NAME = { dm: 'Deathmatch', team: 'Team deathmatch', tf: 'Team Fortress', coop: 'Co-op' };
+const FACE_H = 18;                        // a player's portrait, in menu pixels high (style.css .pface)
+const FACE_FRAME = 0.32;                  // its part of the player model, from the top: head and shoulders
 const ACCESS_NAME = { public: 'Public', password: 'Password', invite: 'Invite only' };
 export const ROOM_MAX = 16;               // people in a room (server/src/room.js MAX_MEMBERS); bots never count
 
@@ -118,8 +122,20 @@ export function lobbyScreen(L) {
     else tag('Not ready', 'gray', 'notready');
     if (m.id === s.you) tag('You', null, 'you');
     info.append(name, tags);
-    bar.append(sw, info);
+    bar.append(sw, portrait(m, S), info);
     return bar;
+  }
+
+  /**
+   * A member's skin on the player model, head and shoulders (skinpic.js), in their colours: ShareDoom's
+   * face beside each player. The member's own skin, else the game's (''); the model as this page looks.
+   */
+  function portrait(m, S) {
+    const box = document.createElement('div');
+    box.className = 'pface';
+    const top = Number.isInteger(m.top) ? m.top : 0, bottom = Number.isInteger(m.bottom) ? m.bottom : top;
+    box.append(skinIcon(app, typeof m.skin === 'string' ? m.skin : '', { h: FACE_H, S, top, bottom, frame: FACE_FRAME }));
+    return box;
   }
 
   function botBar(t, S, n, st) {
@@ -142,7 +158,9 @@ export function lobbyScreen(L) {
     if (skill) tags.append(clone(t.smallText(skill, { color: 'gray' }), S));
     tags.append(clone(t.smallText('Make room for players', { color: 'gray' }), S));
     info.append(name, tags);
-    bar.append(sw, info);
+    const face = document.createElement('div');
+    face.className = 'pface';                         // (lined up with the people's)
+    bar.append(sw, face, info);
     return bar;
   }
 

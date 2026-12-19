@@ -9,6 +9,9 @@ sets only its own value (Tilt move speed and Tilt turn speed used to zero each o
 --scheme 3 (Modern): the floating stick moves the player, a resting finger does not turn, the turn
 follows the finger 1:1 (no acceleration), dragging Fire turns and fires, Jump holds and lets go,
 Next weapon sends impulse 10, swiping up looks up.
+Looking up and down in every layout (--scheme 0, 1, 2; the Modern one above): the turn stick held
+down looks down and held up looks up (scheme 1), at the Look speed and the other way round with
+Invert mouse Y; a swipe on free screen and Fire dragged look up and down (all of them).
 """
 import argparse, os, sys, threading, time
 from playwright.sync_api import sync_playwright
@@ -126,11 +129,61 @@ def modern(page, touch, huds, check, shots, hold):
     check('Modern: swiping up looks up', p1 < p0 - 5, f'pitch {p0:.1f} -> {p1:.1f}')
 
 
+def pitch_checks(page, touch, huds, check, hold, scheme):
+    """Looking up and down in the layouts with sticks and the wheel (Quake's pitch grows looking down)."""
+    pitch = lambda: page.evaluate('__shell.engine.mod._sharequake_view_angle(0)')
+    stg = lambda patch: page.evaluate(f"import('/src/shell/settings.js').then((m) => m.update({patch}))")
+
+    def looked(x, y, dx, dy, ms=600):
+        # (from level each time, never up against the limit: straight onto the view, as a swipe does)
+        page.evaluate('__shell.engine.touchLook(0, -__shell.engine.mod._sharequake_view_angle(0))')
+        page.wait_for_timeout(150)
+        p0 = pitch()
+        hold(6, x, y, dx, dy, ms)
+        return pitch() - p0
+
+    if scheme == 1:
+        t = huds['turnStick']
+        down = looked(t['x'], t['y'], 0, t['w'] * 0.4)
+        up = looked(t['x'], t['y'], 0, -t['w'] * 0.4)
+        check('the turn stick held down looks down, held up looks up', down > 8 and up < -8, f'{down:+.1f} then {up:+.1f} degrees')
+        side = looked(t['x'], t['y'], t['w'] * 0.4, t['w'] * 0.03)
+        check('turning (the thumb a little low) does not tilt the view', abs(side) < 1, f'{side:+.1f} degrees')
+        stg('{ touchLook: 2 }')
+        slow = looked(t['x'], t['y'], 0, t['w'] * 0.4, 400)
+        stg('{ touchLook: 10 }')
+        fast = looked(t['x'], t['y'], 0, t['w'] * 0.4, 400)
+        check('Look speed sets how fast the turn stick looks up and down', slow > 2 and fast > 3 * slow, f'{slow:+.1f} at 2, {fast:+.1f} at 10')
+        stg('{ touchLook: 5, invertMouse: true }')
+        inv = looked(t['x'], t['y'], 0, t['w'] * 0.4)
+        stg('{ invertMouse: false }')
+        check('Invert mouse Y: held down looks up', inv < -8, f'{inv:+.1f} degrees')
+    # a swipe on free screen (between the controls), and Fire dragged: up and down as the Modern layout's
+    fx, fy = W * 0.45, H * 0.45
+    up = looked(fx, fy, 0, -60, 200)
+    down = looked(fx, fy, 0, 60, 200)
+    check('a swipe on free screen looks up and down', up < -5 and down > 5, f'{up:+.1f} then {down:+.1f} degrees')
+    f = huds['fire']
+    page.evaluate('__shell.engine.touchLook(0, -__shell.engine.mod._sharequake_view_angle(0))')
+    page.wait_for_timeout(150)
+    p0 = pitch()
+    touch('touchStart', [(3, (f['x'], f['y']))])
+    page.wait_for_timeout(100)
+    for k in range(1, 8):
+        touch('touchMove', [(3, (f['x'], f['y'] + 50 * k / 7))])
+        page.wait_for_timeout(30)
+    page.wait_for_timeout(200)
+    touch('touchEnd', [])
+    page.wait_for_timeout(400)
+    fd = pitch() - p0
+    check('Fire dragged down looks down (and fires)', fd > 5, f'{fd:+.1f} degrees')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--shots', default=os.path.join(os.environ.get('TEMP', '.'), 'sharequake-touch'))
     ap.add_argument('--gpu', action='store_true')
-    ap.add_argument('--scheme', type=int, default=1, choices=(1, 3))
+    ap.add_argument('--scheme', type=int, default=1, choices=(0, 1, 2, 3))
     a = ap.parse_args()
     os.makedirs(a.shots, exist_ok=True)
     web = devserver.serve(PORT)
@@ -181,7 +234,7 @@ def main():
         page.evaluate(f"import('/src/shell/settings.js').then((m) => m.update({{ touchScheme: {a.scheme}, touchLayout: null }}))")
         page.evaluate("""import('/src/shell/main.js').then(m => m.startGame({ game: 'dm', maps: ['lqdm2'],
             args: ['+set','deathmatch','1','+set','qw_bot_nav_autogen','0','+map','lqdm2'] }))""")
-        wait(page, lambda: any('joined the server' in l for l in log), 60)
+        wait(page, lambda: any(('joined the server' in l or 'entered the game' in l) for l in log), 60)
         page.wait_for_timeout(2500)
         check('touch controls on during the game', page.evaluate('document.body.classList.contains("touch-active")'))
         s0 = os.path.join(a.shots, 't0.png'); shot(page, s0)
@@ -201,6 +254,8 @@ def main():
         if a.scheme == 3:
             modern(page, touch, huds, check, a.shots, hold)
         else:
+            pitch_checks(page, touch, huds, check, hold, a.scheme)
+        if a.scheme == 1:
             check('dual thumbpad by default, with a Jump button', all(k in huds for k in ('forwardStick', 'turnStick', 'fire', 'jump', 'menu', 'map')),
                   ', '.join(sorted(huds)))
 

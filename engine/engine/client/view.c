@@ -1818,9 +1818,26 @@ entity_t *CL_EntityNum(int num)
 #endif
 #endif
 
+#ifdef FTE_TARGET_WEB
+//[sharequake] touch splitscreen's orientation (src/input/seatviews.js seatGrid): two seats side by side (1) or
+//stacked (2) whatever the picture's shape, or 0: by its shape, as FTE chooses
+#include <emscripten.h>
+static int sq_split_orient;
+EMSCRIPTEN_KEEPALIVE void sharequake_split_orient(int o)
+{
+	sq_split_orient = o;
+}
+#endif
 static qboolean SCR_VRectForPlayer(vrect_t *vrect, int pnum, unsigned maxseats)
 {
 	int w = 1, h = 1;
+#ifdef FTE_TARGET_WEB
+	if (maxseats == 2 && sq_split_orient)
+	{
+		w = sq_split_orient == 1 ? 2 : 1;
+		h = 3 - w;
+	}
+#endif
 	while (w*h < maxseats)
 	{
 		//spread them out so they're all fair.

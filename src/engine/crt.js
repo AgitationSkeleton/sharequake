@@ -351,7 +351,7 @@ export function installCrt(mod) {
         gl.bindTexture(gl.TEXTURE_2D, b.tex);
       }
 
-      const turn = cfg.facing ? facingMap(cfg.facing, W, H) : null;
+      const turn = cfg.facing ? facingMap(cfg.facing, W, H, cfg.orient) : null;
       const key = `s${cfg.scan > 0 ? 1 : 0}c${cfg.curve ? 1 : 0}m${cfg.mask}g${glow ? 1 : 0}f${turn ? 1 : 0}`;
       const defs = (cfg.scan > 0 ? '#define SCAN\n' : '') + (cfg.curve ? '#define CURVE\n' : '') + `#define MASK ${cfg.mask}\n` + (glow ? '#define GLOW\n' : '')
         + (turn ? '#define FACING\n' : '');

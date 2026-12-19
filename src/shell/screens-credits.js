@@ -94,6 +94,12 @@ export function creditsScreens(app, go) {
       ...PRODIGY_CREDITS.additional.map((t) => P(t)),
       P('From Quaddicted.'),
     ] : []),
+    // the Mods tab's curated mods (screens-mods.js): who made them, on what terms, from where
+    ...(index.mods || []).filter((m) => !m.package).flatMap((m) => [
+      H(m.title + (m.version ? ` ${m.version}` : '')),
+      P(`By ${m.author}${m.year ? `, ${m.year}` : ''}.`),
+      ...(m.license ? [P(m.license, 'gray')] : []),
+    ]),
     H('Deathmatch'),
     ...index.maps.filter((m) => m.set === 'dm').map((m) => P(mapLine(m))),
     H('Team Fortress'),
@@ -101,7 +107,7 @@ export function creditsScreens(app, go) {
     H('LibreQuake'),
     P(`LibreQuake's maps are by its contributors; its credits name as mappers: ${LQ_MAPPERS.join(', ')}.`),
     RULE,
-    P('From the QuakeWorld map database (maps.quakeworld.nu), Quaddicted, idgames2, FortressOne and GameBanana.'),
+    P('From the QuakeWorld map database (maps.quakeworld.nu), Quaddicted, idgames2, FortressOne, GameBanana and GitHub. The Mods tab\'s Available list is Quaddicted\'s database.'),
   ]);
 
   const skins = () => {

@@ -591,8 +591,27 @@ static void QDECL SVPR_Get_FrameState(world_t *w, wedict_t *ent, framestate_t *f
 }
 
 static void set_trace_globals(pubprogfuncs_t *prinst, trace_t *trace);
+void PF_centerprint_Internal (int entnum, qboolean plaque, const char *s);
+//[sharequake] Allow exit (rooms, skirmish): with sv_allowexit 0 a level's exit (trigger_changelevel)
+//does nothing; frag and time limits still end the map. As ShareDoom's rule, it says so (a message line).
+cvar_t sv_allowexit = CVARD("sv_allowexit", "1", "0: a level's exit triggers do nothing (the map ends by frag or time limit only).");
+static qboolean SV_ExitRefused(wedict_t *s, wedict_t *o)
+{
+	static float lastsaid[MAX_CLIENTS];
+	int n = NUM_FOR_EDICT(svprogfuncs, (edict_t*)o);
+	if (sv_allowexit.ival || strcmp(PR_GetString(svprogfuncs, s->v->classname), "trigger_changelevel"))
+		return false;
+	if (n >= 1 && n <= sv.allocated_client_slots && (realtime - lastsaid[n-1] > 3 || realtime < lastsaid[n-1]))
+	{
+		lastsaid[n-1] = realtime;
+		SV_ClientPrintf(&svs.clients[n-1], PRINT_HIGH, "Exits are off in this game\n");
+	}
+	return true;
+}
 static void QDECL SVPR_Event_Touch(world_t *w, wedict_t *s, wedict_t *o, trace_t *trace)
 {
+	if (SV_ExitRefused(s, o))
+		return;
 	int oself = pr_global_struct->self;
 	int oother = pr_global_struct->other;
 

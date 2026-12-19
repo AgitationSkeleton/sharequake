@@ -79,7 +79,7 @@ def main():
                 page.wait_for_timeout(300)
             log.clear()
             page.evaluate(START, [[f'P{i + 1}' for i in range(seats)], ['kbm', 'pad0', 'pad1', 'pad2']])
-            joined = lambda: sum('joined the server' in l or 'entered the game' in l for l in log)
+            joined = lambda: sum(('joined the server' in l or 'entered the game' in l) or 'entered the game' in l for l in log)
             t0 = time.time()
             while time.time() - t0 < 60 and joined() < seats:
                 page.wait_for_timeout(500)
@@ -138,7 +138,7 @@ def main():
         log.clear()
         page.evaluate(START, [['P1', 'P2'], ['kbm', 'pad0', 'pad1', 'pad2']])
         t0 = time.time()
-        while time.time() - t0 < 60 and sum('joined the server' in l for l in log) < 2:
+        while time.time() - t0 < 60 and sum(('joined the server' in l or 'entered the game' in l) for l in log) < 2:
             page.wait_for_timeout(500)
         page.wait_for_timeout(1500)
         locked = lambda: page.evaluate('document.pointerLockElement === __shell.engine.canvas')
@@ -199,7 +199,7 @@ def main():
         log.clear()
         page.evaluate(START, [['P1', 'P2'], ['kbm', 'pad0', 'pad1', 'pad2']])
         t0 = time.time()
-        while time.time() - t0 < 60 and sum('joined the server' in l for l in log) < 2:
+        while time.time() - t0 < 60 and sum(('joined the server' in l or 'entered the game' in l) for l in log) < 2:
             page.wait_for_timeout(500)
         page.wait_for_timeout(1500)
         page.evaluate('__padSet(0, {buttons: {8: true}})')     # player 2 holds Back (Scores)

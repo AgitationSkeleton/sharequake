@@ -25,7 +25,8 @@ It is the Quake sibling of [ShareDoom](https://github.com/AgitationSkeleton/shar
   they are drawn from the game's own font, pictures and sounds.
 - **Skirmish:** deathmatch, team deathmatch or Team Fortress against up to 15 bots, at 4 skill
   levels, on the shareware's, LibreQuake's or the curated maps, with a frag (or score) and time
-  limit, weapons stay and autohop options. The maps loop.
+  limit, weapons stay, autohop, Quad drop and Allow exit options. The maps loop, carrying on from
+  the one you chose.
 - **Saves:** Load Game is under Singleplayer; Save Game is in the pause menu. F6 / F9 quick save
   and load.
 - **Screensaver:** from the main menu, bots play deathmatch or Team Fortress, watched from a
@@ -54,6 +55,15 @@ Maps and packages are downloaded from their original sources, each pinned by che
 (`content/sources.json`), and kept for offline play. Maps download as the game reaches them;
 Singleplayer > LibreQuake > Download all fetches the rest at once, for playing offline.
 Prodigy SE is passed through from Quaddicted on request and never stored on the site.
+
+### Mods
+
+Main menu > Mods works like ShareDoom's workshop:
+
+- **Curated:** Arcane Dimensions, DM4 Jam, Prodigy SE and Block-Quake, fetched from their
+  original archives as you play (a level when you reach it) and kept for offline play.
+- **Available:** Quaddicted's database, to browse and subscribe to.
+- **Subscribed:** the mods you keep, downloaded whole for offline play.
 
 ## Team Fortress
 
@@ -84,7 +94,7 @@ co-op, team games and games with cheats don't count.
   or co-op. Each player picks keyboard and mouse, a gamepad or, on a touch screen, Touch: a set
   of touch controls on their own part of the screen. Two players on one phone or tablet can sit
   Facing each other (player 2's view and controls turned round, as ePSXe for Android had) or
-  play the Same way.
+  play the Same way, or hold the phone upright with a player at each end (Orientation: Portrait).
 - **Skins:** the nine Team Fortress class skins and Vio's TRON skins, each shown beside its
   name in Options.
 
@@ -137,7 +147,9 @@ Touch controls).
   button; dual thumbpad by default. The layout can be edited, and tilt can move or turn.
   A fourth, Modern (ShareDoom's own), plays like today's mobile shooters: a move stick where
   the left thumb lands, swipe to look on the right, fire that looks while dragged, jump and
-  next-weapon buttons.
+  next-weapon buttons. Every scheme looks up and down (the turn stick's up and down, a swipe, Fire
+  dragged). In Team Fortress, touch has the team and class pickers, the Spy's disguises, the
+  Engineer's build menu and a button for each class's actions.
 - **Gamepad:** sticks move and look, RT fires, A or LT jumps, B swims down, LB/X and RB/Y change
   weapon, Back shows scores, Start opens the menu. The Android app takes Bluetooth and USB pads,
   and a keyboard and mouse plugged in.

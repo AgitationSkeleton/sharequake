@@ -23,10 +23,14 @@ export class TouchSeats {
 
   get active() { return this.seats.length > 0; }
 
-  /** A splitscreen game: devices per seat ('touch', 'kbm', 'padN'); facing: the Facing layout. */
-  start(devices, facing) {
+  /**
+   * A splitscreen game: devices per seat ('touch', 'kbm', 'padN'); facing: the Facing layout;
+   * orient: two seats side by side ('landscape'), stacked ('portrait') or by the screen's shape ('auto').
+   */
+  start(devices, facing, orient = 'auto') {
     this.stop();
     this.n = devices.length;
+    this.orient = this.n === 2 && devices.includes('touch') ? orient : 'auto';
     this.facing = !!facing && this.n === 2 && devices.includes('touch');
     this.kbm = devices.includes('kbm');           // (a mouse player too: main.js still locks the mouse)
     devices.forEach((d, seat) => {
@@ -43,11 +47,12 @@ export class TouchSeats {
     this.seats = [];
     this.facing = false;
     this.kbm = false;
+    this.orient = 'auto';
   }
 
   /** A seat's part of the game area (seatviews.js), as FTE splits the canvas. */
   view(seat) {
     const r = this.host.getBoundingClientRect();
-    return seatViews(this.n, r.width || 1, r.height || 1, this.facing)[seat];
+    return seatViews(this.n, r.width || 1, r.height || 1, this.facing, this.orient)[seat];
   }
 }

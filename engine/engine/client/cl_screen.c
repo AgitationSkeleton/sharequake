@@ -338,6 +338,59 @@ typedef struct cprint_s {
 
 static cprint_t *scr_centerprint[MAX_SPLITS];
 
+#ifdef FTE_TARGET_WEB
+//[sharequake] the centerprint a seat shows, for the touch controls' Team Fortress pickers (src/input/tftouch.js:
+//TF's team, class, disguise and build menus are centerprints): its text as plain ASCII (Quake's gold digits as
+//digits, other high-bit characters as their white ones), and a count of the centerprints so far
+#include <emscripten.h>
+static char sq_centertext[MAX_SPLITS][1024];
+static int sq_centerseq[MAX_SPLITS];
+static void SQ_KeepCenterPrint(int pnum, const char *str)
+{
+	size_t i;
+	if (pnum < 0 || pnum >= MAX_SPLITS)
+		return;
+	for (i = 0; str[i] && i < sizeof(sq_centertext[pnum]) - 1; i++)
+	{
+		unsigned char c = (unsigned char)str[i] & 0x7f;
+		if (c >= 18 && c <= 27)
+			c = '0' + c - 18;
+		else if (c < 32 && c != '\n')
+			c = ' ';
+		sq_centertext[pnum][i] = c;
+	}
+	sq_centertext[pnum][i] = 0;
+	sq_centerseq[pnum]++;
+}
+//i < 0: the count; else character i of the text still on screen (0 past its end, or when none is up)
+EMSCRIPTEN_KEEPALIVE int sharequake_centerprint(int seat, int i)
+{
+	if (seat < 0 || seat >= MAX_SPLITS)
+		return 0;
+	if (i < 0)
+		return sq_centerseq[seat];
+	if (!scr_centerprint[seat] || i >= (int)sizeof(sq_centertext[seat]))
+		return 0;
+	return (unsigned char)sq_centertext[seat][i];
+}
+//[sharequake] a seat's userinfo value (the key a short name: 0 team, 1 skin, 2 topcolor, 3 bottomcolor), character i
+EMSCRIPTEN_KEEPALIVE int sharequake_userinfo(int seat, int key, int i)
+{
+	static const char *keys[] = {"team", "skin", "topcolor", "bottomcolor"};
+	const char *s;
+	playerview_t *pv;
+	if (seat < 0 || seat >= MAX_SPLITS || key < 0 || key >= (int)countof(keys) || i < 0)
+		return 0;
+	pv = &cl.playerview[seat];
+	if (pv->playernum < 0 || pv->playernum >= cl.allocated_client_slots || pv->playernum >= MAX_CLIENTS)
+		return 0;
+	s = InfoBuf_ValueForKey(&cl.players[pv->playernum].userinfo, keys[key]);
+	if (!s || i >= (int)strlen(s))
+		return 0;
+	return (unsigned char)s[i];
+}
+#endif
+
 // SCR_StringToRGB: takes in "<index>" or "<r> <g> <b>" and converts to an RGB vector
 void SCR_StringToRGB (char *rgbstring, float *rgb, float rgbinputscale)
 {
@@ -580,6 +633,9 @@ void SCR_CenterPrint (int pnum, const char *str, qboolean skipgamecode)
 		str += 2;
 	}
 
+#ifdef FTE_TARGET_WEB
+	SQ_KeepCenterPrint(pnum, str);
+#endif
 	if (!doqueue)	//kill all prior ones if we're not queueing
 		while (SCR_CenterPrintPop(pnum))
 			;

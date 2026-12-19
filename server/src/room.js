@@ -4,8 +4,9 @@
 //    start). From the page:
 //      hello {name, token, password}   first, always
 //      chat {text}  ping {t}  leave {}  rejoin {}   (rejoin: into the game under way again)
-//      ready {ready}   profile {name, top, bottom}   (Options changed in the room: the player list follows)
-//      settings {name, mode, game, ep, map, bots, botSkill, fraglimit, timelimit, autohop, weaponsStay, coop, coopEp, skill}   (the host)
+//      ready {ready}   profile {name, top, bottom, skin}   (Options changed in the room: the player list follows)
+//      settings {name, mode, game, ep, map, bots, botSkill, fraglimit, timelimit, autohop, weaponsStay, quadDrop, allowExit, coop, coopEp, skill, modTitle}   (the host)
+//               coop: shareware | librequake | prodigy | mod:<curated id> | qd:<Quaddicted sha256>
 //      access {access, password}  kick {member}  start {}  ended {}                     (the host)
 //    From the room:
 //      welcome {you, room}  room {room}  chat {from, name, text}  joined {name}  left {name}  renamed {member, from, name}
@@ -41,10 +42,11 @@ const MAX_FRAME = 4096;          // a Quake packet is under 1450 bytes; offers f
 const FRAMES_PER_S = 600;        // per broker socket and client (a client sends up to 150 a second: cl_netfps;
                                  // the host's one socket answers every client's, so its limit is this per client)
 const MODES = new Set(['dm', 'team', 'tf', 'coop']);
+const MOD_REF = /^(mod:[a-z0-9_]{1,24}|qd:[0-9a-f]{64})$/;
 const ACCESS_NAMES = { public: 'public', password: 'with a password', invite: 'invite only' };
 const SETTINGS_LOG_MS = 10000;   // settings go to the owner's log once they have settled this long
 // The game as the owner's log says it: "Co-op, LibreQuake, skill 1", "Deathmatch, lqdm2, frag limit 25, 10 min"
-const gameOf = (s) => (s.mode === 'coop' ? { mode: 'coop', map: `${gameName(s.coop)}, skill ${s.skill}` }
+const gameOf = (s) => (s.mode === 'coop' ? { mode: 'coop', map: `${MOD_REF.test(s.coop) ? s.modTitle || 'a mod' : gameName(s.coop)}, skill ${s.skill}` }
   : { mode: s.mode, map: s.map, fraglimit: s.fraglimit, timelimit: s.timelimit });
 
 const ICE = { PEERLOST: 0, GREETING: 1, NEWPEER: 2, NAMEINUSE: 8, DATA: 0x40 };
@@ -127,7 +129,7 @@ export class Room extends DurableObject {
       access: ['public', 'password', 'invite'].includes(opts.access) ? opts.access : 'public',
       passwordHash: opts.access === 'password' && opts.password ? await sha256Hex(code + ':' + String(opts.password).slice(0, 64)) : null,
       hostId: null,
-      settings: { mode: 'dm', game: 'shareware', ep: 'e1', map: 'e1m2', bots: 3, botSkill: 0.5, fraglimit: 25, timelimit: 10, autohop: false, weaponsStay: true, coop: 'shareware', coopEp: 'e1', skill: 1 },
+      settings: { mode: 'dm', game: 'shareware', ep: 'e1', map: 'e1m2', bots: 3, botSkill: 0.5, fraglimit: 25, timelimit: 10, autohop: false, weaponsStay: true, quadDrop: false, allowExit: true, coop: 'shareware', coopEp: 'e1', skill: 1 },
       inGame: false,
       key: null,
       created: Date.now(),
@@ -220,10 +222,14 @@ export class Room extends DurableObject {
     if (r.inGame) this.send(m, { type: 'start', resource: `${r.code}-${r.key}`, settings: r.settings, host: r.hostId, dropin: true });
   }
 
-  /** A member's shirt and pants (Quake's colours 0-13): the lobby's player list draws them. */
+  /**
+   * A member's shirt and pants (Quake's colours 0-13) and skin (a skin id, content/index.json; '' the
+   * game's own): the lobby's player list draws them, the skin as a portrait (src/shell/skinpic.js).
+   */
   colours(m, msg) {
     if (Number.isInteger(msg.top) && msg.top >= 0 && msg.top <= 13) m.top = msg.top;
     if (Number.isInteger(msg.bottom) && msg.bottom >= 0 && msg.bottom <= 13) m.bottom = msg.bottom;
+    if (typeof msg.skin === 'string' && /^[a-z0-9_]{0,32}$/.test(msg.skin)) m.skin = msg.skin;
   }
 
   uniqueName(name, self = null) {
@@ -248,7 +254,7 @@ export class Room extends DurableObject {
         m.ready = !!msg.ready;
         return this.changed();
       }
-      case 'profile': {                // Options in the room: a new name or colours
+      case 'profile': {                // Options in the room: a new name, colours or skin
         const name = cleanName(msg.name, 15);
         const before = m.name;
         if (name && name !== m.name) m.name = this.uniqueName(name, m);
@@ -271,7 +277,12 @@ export class Room extends DurableObject {
         if (Number.isInteger(msg.timelimit) && msg.timelimit >= 0 && msg.timelimit <= 60) s.timelimit = msg.timelimit;
         if (typeof msg.autohop === 'boolean') s.autohop = msg.autohop;
         if (typeof msg.weaponsStay === 'boolean') s.weaponsStay = msg.weaponsStay;
-        if (['shareware', 'librequake', 'prodigy'].includes(msg.coop)) s.coop = msg.coop;
+        if (typeof msg.quadDrop === 'boolean') s.quadDrop = msg.quadDrop;
+        if (typeof msg.allowExit === 'boolean') s.allowExit = msg.allowExit;
+        // (a mod from the Mods tab: a curated one's id, or a Quaddicted release by its sha256; every
+        // member's page fetches it from its source itself, never from another member)
+        if (['shareware', 'librequake', 'prodigy'].includes(msg.coop) || MOD_REF.test(String(msg.coop))) s.coop = msg.coop;
+        if (typeof msg.modTitle === 'string') s.modTitle = cleanName(msg.modTitle, 40) || '';
         if (Number.isInteger(msg.skill) && msg.skill >= 0 && msg.skill <= 3) s.skill = msg.skill;
         this.logSettingsSoon();
         return this.changed();
@@ -434,7 +445,7 @@ export class Room extends DurableObject {
     const r = this.room;
     return {
       code: r.code, name: r.name, access: r.access, inGame: r.inGame, host: r.hostId, settings: r.settings,
-      members: [...this.members.values()].map((m) => ({ id: m.id, name: m.name, ready: m.id === r.hostId || !!m.ready, top: m.top ?? null, bottom: m.bottom ?? null })),
+      members: [...this.members.values()].map((m) => ({ id: m.id, name: m.name, ready: m.id === r.hostId || !!m.ready, top: m.top ?? null, bottom: m.bottom ?? null, skin: m.skin || '' })),
     };
   }
 

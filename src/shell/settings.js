@@ -131,7 +131,7 @@ export const DEFAULTS = Object.freeze({
   touchOpacity: 10,          // the controls' opacity in tenths (1..10)
   tiltMove: 0,               // 0 off, 1..10 -> iOS 120..300
   tiltTurn: 0,               // 0 off, 1..10 -> iOS 1700..3500
-  touchLook: 5,              // the Modern layout's swipe look speed, 1..10
+  touchLook: 5,              // touch look speed (swipes, Fire dragged, the turn stick looking up and down), 1..10
   centerSticks: true,
   rampTurn: true,
   drawControls: true,
@@ -167,6 +167,7 @@ export const DEFAULTS = Object.freeze({
 
   // splitscreen: the device of each seat: 'kbm', 'padN' or 'touch' (touch screens: src/input/touchseats.js)
   seats: ['kbm', 'pad0', 'pad1', 'pad2'],
+  splitOrient: 'auto',       // two players on one touch screen: 'auto' (the screen's way: upright, stacked), 'portrait' (stacked), 'landscape' (side by side)
   splitLayout: 'facing',     // two players on one touch screen: 'facing' (player 2 turned round, at the far end) or 'same'
 
   // last choices
@@ -251,6 +252,7 @@ export function validate(raw) {
     uiSounds: bool(r.uiSounds, d.uiSounds),
     seats: Array.isArray(r.seats) && r.seats.length === 4 && r.seats.every((s) => /^(kbm|pad[0-3]|touch|none)$/.test(s)) ? r.seats.slice() : d.seats.slice(),
     splitLayout: oneOf(r.splitLayout, ['facing', 'same'], d.splitLayout),
+    splitOrient: oneOf(r.splitOrient, ['auto', 'portrait', 'landscape'], d.splitOrient),
     lastGame: r.lastGame && typeof r.lastGame === 'object' ? { game: str(r.lastGame.game, 20, ''), map: str(r.lastGame.map, 32, ''), skill: int(r.lastGame.skill, 0, 3, 1) } : null,
     skirmish: r.skirmish && typeof r.skirmish === 'object' ? r.skirmish : null,
   };

@@ -186,6 +186,10 @@ body:not([data-state="title"]) #update-notice { display: none; }
 #menu .pslot .swatch { flex: 0 0 auto; width: calc(var(--s) * 6px); height: calc(var(--s) * 16px);
   background: linear-gradient(var(--st, #555) 50%, var(--sb, #333) 50%); box-shadow: 0 0 0 calc(var(--s) * 1px) rgba(0, 0, 0, .7); }
 #menu .pslot.bot .swatch { background: repeating-linear-gradient(45deg, #444 0 2px, #222 2px 4px); }
+/* each person's skin on the player model, head and shoulders (lobby.js portrait): ShareDoom's faces */
+#menu .pslot .pface { flex: 0 0 auto; display: flex; align-items: flex-end; justify-content: center; overflow: hidden;
+  width: calc(var(--s) * 14px); height: calc(var(--s) * 18px); background: rgba(0, 0, 0, .35); }
+#menu .pslot.bot .pface { background: none; }
 #menu .roomcard.nothumb { grid-template-columns: minmax(0, 1fr) auto; }
 #menu .layout-find.find1 .roomcard.nothumb { grid-template-columns: minmax(0, 1fr); }
 
@@ -408,3 +412,42 @@ body.loading #loading { display: block; }
 #menu .item .val canvas.icon { margin-right: calc(var(--s) * -3px); }
 .dpopup .opt { align-items: center; }
 .dpopup .opt canvas.icon { margin-right: calc(var(--s) * 3px); }
+
+/* ---- the Mods tab (screens-mods.js, ShareDoom's WADs workshop): tabs, controls, a grid of cards ---- */
+#menu.wide:has(.layout-mods:not(.mods1)) { padding-bottom: calc(16vh + var(--s) * 2px); }
+#menu .layout-mods { width: min(96vw, calc(var(--s) * 480px)); grid-template-columns: 1fr;
+  grid-template-rows: auto auto minmax(0, 1fr); flex: 1 1 0; height: auto; min-height: 0; overflow: hidden; }
+#menu .layout-mods [data-panel="cards"] { max-height: 100%; min-height: 0; }
+#menu .layout-mods [data-panel="tabs"] .items { gap: 0 calc(var(--s) * 8px); }
+#menu .layout-mods [data-panel="controls"] .items { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); gap: 0 calc(var(--s) * 5px); }
+#menu .layout-mods [data-panel="controls"] .item { min-width: 0; }
+#menu .layout-mods [data-panel="controls"] .item .val { min-width: 0; justify-content: flex-start; margin-left: calc(var(--s) * 3px); }
+#menu .mgrid .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--s) * 150px), 1fr));
+  grid-auto-rows: max-content; gap: calc(var(--s) * 3px); align-content: start; }
+#menu .mgrid .items > :not(.mod-card) { grid-column: 1 / -1; }
+#menu .mtab { padding: calc(var(--s) * 2px) calc(var(--s) * 3px); border-bottom: calc(var(--s) * 1px) solid transparent; }
+#menu .mtab.on { border-bottom-color: #f0c040; }
+#menu .mtab.sel { background: rgba(255, 255, 255, .09); }
+#menu .mcard { display: grid; grid-template-rows: auto auto 1fr auto auto auto; gap: calc(var(--s) * 2px); height: 100%;
+  padding: calc(var(--s) * 3px) calc(var(--s) * 4px);
+  border: calc(var(--s) * 3px) solid transparent; border-image: var(--frame) 5 / calc(var(--s) * 3px) round;
+  background: rgba(0, 0, 0, .55); box-sizing: border-box; }
+#menu .mcard.sel { background: rgba(255, 255, 255, .09); box-shadow: inset calc(var(--s) * 1px) 0 0 #f0c040; }
+#menu .mcard.subscribed { background: rgba(20, 60, 20, .45); }
+#menu .mcard.subscribed.sel { background: rgba(60, 110, 60, .45); }
+#menu .mcard > div { display: flex; align-items: center; gap: calc(var(--s) * 3px); min-width: 0; overflow: hidden; white-space: nowrap; }
+#menu .mcard canvas { flex: 0 0 auto; }
+#menu .mcard .md { display: grid; align-content: start; gap: calc(var(--s) * 1px); }
+#menu .mcard .mf { justify-content: flex-start; overflow: visible; min-height: calc(var(--s) * 9px); }
+#menu .mcard .mm { gap: calc(var(--s) * 4px); }
+#menu .mcard .mb { justify-content: flex-end; overflow: visible; }
+#menu .mcard .msub { flex: 0 0 auto; background: rgba(0, 0, 0, .6); cursor: pointer; padding: calc(var(--s) * 2px) calc(var(--s) * 3px);
+  border: calc(var(--s) * 1px) solid rgba(255, 255, 255, .25); min-height: calc(var(--s) * 9px); }
+#menu .mcard .msub:hover:not(:disabled) { border-color: #f0c040; }
+#menu .mcard .msub:disabled { cursor: default; opacity: .7; }
+#menu .mmore { display: flex; justify-content: center; padding: calc(var(--s) * 4px); }
+#menu .mmore.sel { background: rgba(255, 255, 255, .09); }
+#menu .layout-mods.mods1 { height: auto; max-height: 100%; overflow-y: auto; grid-template-rows: auto; }
+#menu .layout-mods.mods1 [data-panel="cards"] { max-height: none; }
+#menu .layout-mods.mods1 .mgrid .items { grid-template-columns: repeat(auto-fill, minmax(calc(var(--s) * 140px), 1fr)); overflow: visible; }
+#menu .layout-mods.mods1 [data-panel="controls"] .items { grid-template-columns: repeat(2, minmax(0, 1fr)); }

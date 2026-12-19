@@ -97,7 +97,7 @@ def main():
                 logs.append(log)
                 if len(pages) == 1:          # the host's server first
                     t0 = time.time()
-                    while time.time() - t0 < 60 and not any('joined the server' in l for l in log):
+                    while time.time() - t0 < 60 and not any(('joined the server' in l or 'entered the game' in l) for l in log):
                         pg.wait_for_timeout(300)
                     pg.wait_for_timeout(1500)
             host, joiner = logs[0], logs[1]
