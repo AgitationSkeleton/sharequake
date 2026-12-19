@@ -601,7 +601,9 @@ static void PDECL PR_Configure (pubprogfuncs_t *ppf, size_t addressable_size, in
 #if defined(_WIN64) && !defined(WINRT)
 		addressable_size = 0x80000000;	//use of virtual address space rather than physical memory means we can just go crazy and use the max of 2gb.
 #elif defined(FTE_TARGET_WEB)
-		addressable_size = 8*1024*1024;
+		//[sharequake] as other 32-bit builds: 8mb ran out on Arcane Dimensions' levels ("Not enough
+		//addressable memory for progs VM (using 8mb)"); the block cannot grow on the web
+		addressable_size = 32*1024*1024;
 #else
 		addressable_size = 32*1024*1024;
 #endif

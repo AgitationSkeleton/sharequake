@@ -317,7 +317,8 @@ def main():
             f2 = files(p2)
             check('room: the host plays the mod', ok1)
             check('room: the member fetched the mod itself and joined', ok2 and 'dm4jam/maps/start.bsp' in f2 and 'dm4jam/gfx/conback.lmp' in f2,
-                  f'{sum(1 for f in f2 if f.startswith("dm4jam/"))} dm4jam files; ' + ' / '.join(log2[n2:][-4:]))
+                  f'{sum(1 for f in f2 if f.startswith("dm4jam/"))} dm4jam files; ingame {ok2}; start.bsp {"dm4jam/maps/start.bsp" in f2}; conback {"dm4jam/gfx/conback.lmp" in f2}; '
+                  + ' / '.join(l for l in log2[n2:] if 'entered' in l or 'joined' in l or 'rror' in l)[:300] + ' | ' + ' / '.join(log2[n2:][-4:]))
             check('member: no page errors', not err2, '; '.join(err2[:3]))
             p2.close()
         b.close()

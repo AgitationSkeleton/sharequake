@@ -28,7 +28,7 @@ It is the Quake sibling of [ShareDoom](https://github.com/AgitationSkeleton/shar
   limit, weapons stay, autohop, Quad drop and Allow exit options. The maps loop, carrying on from
   the one you chose.
 - **Saves:** Load Game is under Singleplayer; Save Game is in the pause menu. F6 / F9 quick save
-  and load.
+  and load. Each mod keeps its own saved games, loaded from its page under Mods.
 - **Screensaver:** from the main menu, bots play deathmatch or Team Fortress, watched from a
   spectator's camera that follows the action. A caption names each map.
 - **Music:** LibreQuake's soundtrack, also in the shareware (Options > Sound), and LibreQuake's

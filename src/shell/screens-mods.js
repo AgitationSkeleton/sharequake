@@ -52,7 +52,7 @@ const repaint = (menu) => {
   requestAnimationFrame(() => { pending = false; if (menu.screen?._mods) menu.render(); });
 };
 
-export function modsTab(app, { mode = 'single', play = null, useInRoom = null, tab = 'curated' } = {}) {
+export function modsTab(app, { mode = 'single', play = null, useInRoom = null, tab = 'curated', loadGame = null } = {}) {
   const menu = app.menu, index = app.index;
   const busy = new Map();                 // ref -> 'subscribing' | 'removing'
   const missingOf = new Map();            // curated ref -> bytes still to download (for the card)
@@ -177,6 +177,8 @@ export function modsTab(app, { mode = 'single', play = null, useInRoom = null, t
           subbed ? P('Subscribed: kept on this device.', { center: true, color: 'green' }) : left === 0 ? P('On this device.', { center: true, color: 'gray' }) : null,
           RULE,
           c.why ? null : { type: 'action', label: pickLabel(c), run: () => pick(c) },
+          // (its own saved games: a mod's are kept apart from Quake's and every other mod's)
+          c.why || (c.kind === 'dm' && c.map) || !loadGame || mode !== 'single' ? null : { type: 'action', label: 'Load Game', run: () => loadGame(c) },
           c.kind === 'dm' && c.map ? null
             : b ? { type: 'action', label: b === 'removing' ? 'Removing...' : 'Downloading...', disabled: true }
               : subbed ? { type: 'action', label: 'Unsubscribe', run: () => menu.push(confirmRemove(c)) }

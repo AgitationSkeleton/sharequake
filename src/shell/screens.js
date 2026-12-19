@@ -3,7 +3,7 @@
 
 import { settings, onSettings, ACTIONS, TF_ACTIONS, QUAKE_ONLY, PAD_ACTIONS, COLOURS, CROSSHAIR_STYLES, CROSSHAIR_COLOURS, bindingsOf } from './settings.js';
 import { crosshairIcon } from './crosshair.js';
-import { listSaves, getSave, putSave, SLOTS } from '../storage/saves.js';
+import { listSaves, getSave, putSave, SLOTS, QUAKE_BOOK } from '../storage/saves.js';
 import { Session, makeRoom, listRooms, brokerUrl, serverUrl } from '../online/session.js';
 import { lobbyScreen, findGameScreen, ROOM_MAX } from './lobby.js';
 import { native, SITE } from '../offline/native.js';
@@ -97,7 +97,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       { type: 'action', label: 'Team Fortress', value: 'Bots', run: () => go(S.skirmish('tf')) },
       { type: 'gap' },
       { type: 'action', label: 'Mods', run: () => go(S.mods()) },
-      { type: 'action', label: 'Load Game', run: () => openSaves('load') },
+      { type: 'action', label: 'Load Game', run: () => openSaves('load', QUAKE_BOOK) },
     ],
   });
   S.episodes = (g) => {
@@ -149,7 +149,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
 
   // ---- Mods (ShareDoom's WADs workshop, screens-mods.js): curated mods and deathmatch maps, and
   // Quaddicted's database. A mod plays as its own game directory over LibreQuake (or the shareware) ----
-  S.mods = (opts = {}) => modsTab(app, { mode: 'single', play: (c) => playCard(c), ...opts });
+  S.mods = (opts = {}) => modsTab(app, { mode: 'single', play: (c) => playCard(c), loadGame: (c) => openSaves('load', c.ref), ...opts });
   function playCard(c) {
     if (c.map) { Object.assign(sk.dm, { game: 'curated', ep: 'dm', map: c.map.map }); return go(S.skirmish('dm')); }
     return go(S.modSkill(c));
@@ -161,7 +161,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       sp.skill = v;
       let m;
       try { m = await modSpec(c.ref, c.card); } catch (e) { return go({ title: c.title.slice(0, 22), items: [P(e?.message || String(e))] }); }
-      startSP({ game: m.game, mod: m.mod, card: m.card, maps: m.maps }, m.first);
+      startSP({ game: m.game, mod: m.mod, card: m.card, maps: m.maps, modRef: c.ref }, m.first);
     } })),
     selectIndex: sp.skill,
   });
@@ -923,37 +923,50 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
   });
 
   // ---- saved games (single player and co-op) ----
-  const canSave = () => ['shareware', 'librequake', 'prodigy'].includes(app.game?.game);
-  async function openSaves(mode) {
-    const slots = await listSaves();
+  // Quake's own games share a page of slots; a mod (Arcane Dimensions, Block-Quake, one from
+  // Quaddicted...) has a page of its own, opened from its pause menu and its page in Mods
+  const bookOf = (g) => (g?.game === 'mod' && g.modRef ? g.modRef : QUAKE_BOOK);   // (a mod's ref: mod:ad, qd:<sha256>)
+  const canSave = () => !app.session && !app.game?.saver
+    && (['shareware', 'librequake', 'prodigy'].includes(app.game?.game) || (app.game?.game === 'mod' && !!app.game.modRef));
+  async function openSaves(mode, book = bookOf(app.game)) {
+    const slots = await listSaves(book);
     go({
       titlePic: mode === 'save' ? 'p_save' : 'p_load',
       title: mode === 'save' ? 'Save Game' : 'Load Game',
       items: slots.map((v, i) => ({
         type: 'action', label: v ? v.title || `Slot ${i + 1}` : '- empty -', disabled: mode === 'load' && !v,
         value: v ? new Date(v.time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '',
-        run: () => (mode === 'save' ? saveTo(i) : loadFrom(i)),
+        run: () => (mode === 'save' ? saveTo(i, book) : loadFrom(i, book)),
       })),
     });
   }
-  async function saveTo(slot) {
+  app.openSaves = openSaves;            // (screens-mods.js: a mod's page; tests)
+  async function saveTo(slot, book = QUAKE_BOOK) {
     const eng = app.engine;
     const name = `s${slot}`;
+    // FTE writes it within a frame or two: fte/sN.sav (or under the game's own folder); a big
+    // level (Arcane Dimensions') takes some seconds. The slot's old file goes first, so the one
+    // read is this save's.
+    for (const f of eng.mod.fileNames().filter((x) => x.endsWith(`/${name}.sav`))) eng.mod.removeFile(f);
     eng.command(`save ${name}`);
-    // FTE writes it within a frame or two: fte/sN.sav (or under the game's own folder)
-    let path = null, bytes = null;
-    for (let t = 0; t < 30 && !bytes; t++) {
+    // (taken once its size holds still for a moment: never half written)
+    let path = null, bytes = null, last = -1;
+    for (let t = 0; t < 300; t++) {
       await new Promise((r) => setTimeout(r, 100));
       path = eng.mod.fileNames().find((f) => f.endsWith(`/${name}.sav`));
       bytes = path && eng.readFile(path);
+      if (bytes && bytes.length === last) break;
+      last = bytes ? bytes.length : -1;
     }
-    if (!bytes) return;
-    await putSave(slot, { bytes, path, spec: { game: app.game.game, maps: app.game.maps || [], seats: app.game.seats } });
+    if (!bytes) return go({ title: 'Save Game', items: [P('The game could not be saved.')] });
+    const g = app.game;
+    await putSave(slot, { bytes, path, spec: { game: g.game, maps: g.maps || [], seats: g.seats,
+      ...(g.game === 'mod' ? { mod: g.mod, card: g.card, modRef: g.modRef } : {}) } }, book);
     app.menu.pop();
     closeMenu();
   }
-  async function loadFrom(slot) {
-    const v = await getSave(slot);
+  async function loadFrom(slot, book = QUAKE_BOOK) {
+    const v = await getSave(slot, book);
     if (!v) return;
     // (the saved map comes first: maps after it are fetched as the game reaches them)
     const lines = new TextDecoder('latin1').decode(v.bytes.subarray ? v.bytes.subarray(0, 8192) : new Uint8Array(v.bytes).subarray(0, 8192)).split('\n');

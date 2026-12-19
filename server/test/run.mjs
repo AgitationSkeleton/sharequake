@@ -32,7 +32,7 @@ if (!SERVER) {
   const local = path.join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
   const js = existsSync(local) ? local : process.env.WRANGLER_JS;
   if (!js) { console.log('no wrangler: npm install, or set WRANGLER_JS'); process.exit(2); }
-  wrangler = spawn(process.execPath, [js, 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', STATE, '--var', `DISCORD_WEBHOOK:http://127.0.0.1:${HOOK_PORT}/hook`], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  wrangler = spawn(process.execPath, [js, 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', STATE, '--var', `DISCORD_WEBHOOK:http://127.0.0.1:${HOOK_PORT}/hook`], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   wrangler.stdout.on('data', (d) => { out += d; });
   wrangler.stderr.on('data', (d) => { out += d; });
   SERVER = `http://127.0.0.1:${PORT}`;
