@@ -139,6 +139,8 @@ export const DEFAULTS = Object.freeze({
   touchLookspring: 'off',    // touch: the view back to level: off, 'release' (on letting go), '1', '2' (seconds after)
   touchSpringSpeed: 5,       // how fast the lookspring levels the view, 1..10
   tfButtons: {},             // Team Fortress touch buttons: { id: { on, size, at: [x, y] } } (src/input/tftouch.js)
+  touchButtons: {},          // the touch controls' own: { name: { on, size } } (TOUCH_BUTTONS; places: touchLayout)
+  touchFireStick: 'off',     // a stick that aims and fires: off, 'extra', 'swap' (in the right stick's place, or Fire's)
   centerSticks: true,
   rampTurn: true,
   drawControls: true,
@@ -241,6 +243,8 @@ export function validate(raw) {
     drawControls: bool(r.drawControls, d.drawControls),
     touchLayout: cleanLayout(r.touchLayout),
     tfButtons: cleanTfButtons(r.tfButtons),
+    touchButtons: cleanTouchButtons(r.touchButtons),
+    touchFireStick: oneOf(r.touchFireStick, ['off', 'extra', 'swap'], d.touchFireStick),
     fov: int(r.fov, 70, 130, d.fov),
     brightness: int(r.brightness, 0, 10, d.brightness),
     smoothTextures: bool(r.smoothTextures, d.smoothTextures),
@@ -275,7 +279,24 @@ export function validate(raw) {
 }
 
 const LAYOUT_SPOTS = ['forwardStick', 'sideStick', 'turnStick', 'turnRotor', 'fire', 'jump', 'menu', 'map', 'weaponSelect',
-  'moveStick', 'next'];
+  'moveStick', 'next', 'fireStick'];
+/** The touch controls each shown or hidden and sized (Touch buttons): [name, label]. Menu always shows. */
+export const TOUCH_BUTTONS = [['fire', 'Fire'], ['jump', 'Jump'], ['next', 'Next weapon'], ['map', 'Scoreboard'],
+  ['weaponSelect', 'Weapon picker'], ['fireStick', 'Fire stick']];
+/** settings.touchButtons, checked: known names; on a boolean, size 0.5..2. */
+function cleanTouchButtons(t) {
+  const out = {};
+  if (!t || typeof t !== 'object') return out;
+  for (const [id] of TOUCH_BUTTONS) {
+    const v = t[id];
+    if (!v || typeof v !== 'object') continue;
+    const o = {};
+    if (typeof v.on === 'boolean') o.on = v.on;
+    if (Number.isFinite(+v.size)) o.size = Math.min(2, Math.max(0.5, +v.size));
+    if (Object.keys(o).length) out[id] = o;
+  }
+  return out;
+}
 /** settings.tfButtons, checked: known ids only; on a boolean, size 0.5..2, at a point on the 480x320 controls. */
 function cleanTfButtons(t) {
   const out = {};

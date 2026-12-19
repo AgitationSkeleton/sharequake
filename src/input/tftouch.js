@@ -378,23 +378,31 @@ export class TfTouch {
     return c;
   }
 
-  swatch(colour, h) {
-    const c = document.createElement('div');
-    c.className = 'tf-swatch';
-    c.style.background = quakeColour(colour);
-    c.style.width = `${h * 0.75}px`; c.style.height = `${h}px`;
-    return c;
+  /**
+   * A picture in a box of a set size (every tile of a picker the same, whatever its picture), centred.
+   * A question mark (Random, Auto) in Quake's font, smaller than the box, when pic is '?'.
+   */
+  boxed(tc, pic, w, h) {
+    const box = document.createElement('div');
+    box.className = 'tf-pic';
+    box.style.width = `${w}px`; box.style.height = `${h}px`;
+    if (pic === '?') pic = this.glyph(tc, '?', Math.round(Math.min(w, h) * 0.5)) || null;
+    if (pic) box.append(pic);
+    return box;
   }
 
   teamPicker(tc, el, menu) {
     this.title(el, 'Choose your team');
-    const row = this.row(el);
+    const row = this.row(el, 'tf-even');
+    const ph = Math.round(this.unit * 0.9), pw = Math.round(ph * 0.8);
+    el.style.setProperty('--tf-tile-w', `${Math.round(this.unit * 1.05)}px`);
     const teams = menu.opts.filter((o) => o.n >= 1 && o.n <= 5 && !/bind/i.test(o.label));
     this.teamCount = teams.filter((o) => o.n <= 4).length || this.teamCount;
     for (const o of teams) {
       const t = TEAMS.find((x) => x[0] === o.n);
       const name = t ? t[1] : /auto/i.test(o.label) ? 'Auto' : o.label;
-      const pic = t ? this.swatch(t[2], this.unit * 0.8) : this.swatch(-1, this.unit * 0.8);
+      // (a team: the default player in its colours, as the class picker's; Auto: a question mark)
+      const pic = this.boxed(tc, t ? skinIcon(this.app, '', { h: ph, top: t[2], bottom: t[2], frame: 0.7 }) : '?', pw, ph);
       this.tile(row, name, pic, () => this.answer(tc, impulse(o.n)), { n: o.n, team: name.toLowerCase() });
     }
   }
@@ -412,15 +420,15 @@ export class TfTouch {
     const [top, bottom] = this.colours();
     const opts = menu.opts;
     const half = Math.ceil(opts.length / 2);
-    const rows = [this.row(el), this.row(el)];
+    const rows = [this.row(el, 'tf-even'), this.row(el, 'tf-even')];
+    // every tile the same: the class picture (or Random's question mark, smaller) in a box of one size
+    const ph = Math.round(this.unit * 0.9), pw = Math.round(ph * 0.8);
+    el.style.setProperty('--tf-tile-w', `${Math.round(this.unit * 1.05)}px`);
     opts.forEach((o, i) => {
       const word = o.label.split(/\s+/)[0].toLowerCase();
       const cls = CLASSES.find((c) => c[0] === WORD_CLASS[word]);
-      // (Random: a question mark in Quake's own font, not a colour swatch)
-      const pic = cls ? skinIcon(this.app, cls[2], { h: Math.round(this.unit * 0.9), top, bottom, frame: 0.7 })
-        : /random/i.test(o.label) ? this.glyph(tc, '?', this.unit * 0.9) || this.swatch(-1, this.unit * 0.9)
-          : this.swatch(-1, this.unit * 0.9);
-      this.tile(rows[i < half ? 0 : 1], cls ? cls[1] : /random/i.test(o.label) ? 'Random' : o.label, pic,
+      const pic = cls ? skinIcon(this.app, cls[2], { h: ph, top, bottom, frame: 0.7 }) : /random/i.test(o.label) ? '?' : null;
+      this.tile(rows[i < half ? 0 : 1], cls ? cls[1] : /random/i.test(o.label) ? 'Random' : o.label, this.boxed(tc, pic, pw, ph),
         () => this.answer(tc, impulse(o.n)), { n: o.n, cls: cls ? cls[0] : word });
     });
   }
@@ -432,7 +440,8 @@ export class TfTouch {
     const count = Math.max(2, this.teamCount || 2);
     if (!this.disguiseTeam) this.disguiseTeam = mine === 1 ? 2 : mine === 2 ? 1 : 2;      // (the enemy's, to start)
     const teamRow = this.row(el, 'tf-teams');
-    const grid = [this.row(el), this.row(el)];
+    const grid = [this.row(el, 'tf-even'), this.row(el, 'tf-even')];
+    el.style.setProperty('--tf-tile-w', `${Math.round(this.unit * 1.0)}px`);
     const draw = () => {
       teamRow.querySelectorAll('.tf-tile').forEach((b) => b.classList.toggle('on', +b.dataset.n === this.disguiseTeam));
       grid.forEach((r) => { r.textContent = ''; });
@@ -443,7 +452,7 @@ export class TfTouch {
       });
     };
     for (const [n, name, colour] of TEAMS.slice(0, count)) {
-      this.tile(teamRow, name + (n === mine ? ' (own)' : ''), this.swatch(colour, this.unit * 0.3),
+      this.tile(teamRow, name + (n === mine ? ' (own)' : ''), skinIcon(this.app, '', { h: Math.round(this.unit * 0.4), top: colour, bottom: colour, frame: 0.35 }),
         () => { this.disguiseTeam = n; draw(); }, { n, team: name.toLowerCase() });
     }
     const opts = menu.kind === 'spy' ? menu.opts : [];
@@ -540,11 +549,6 @@ export class TfTouch {
 }
 
 // ---- pictures ---------------------------------------------------------------------------------
-
-/** A Quake player colour (0..13) as CSS (the middle of its palette row); -1: a neutral grey. */
-const COLOUR_CSS = ['#8f8f8f', '#6f5323', '#7b7ba7', '#4f6b2f', '#9b2f2f', '#7b5f2f', '#bf5f1b', '#bf8b6b',
-  '#8f4b7b', '#a35f8b', '#c7a77f', '#5f8b5f', '#d7cf33', '#3b4bbf'];
-function quakeColour(n) { return n < 0 ? 'linear-gradient(135deg,#3b4bbf 0 50%,#9b2f2f 50% 100%)' : COLOUR_CSS[n] || '#888'; }
 
 const buildings = new Map();       // 'sentry' | 'dispenser' -> Promise<{ canvas }>
 /**
@@ -649,7 +653,10 @@ function style() {
 #game .tf-pick .tf-tile:active, #game .tf-pick .tf-tile.on { border-color: #ffb060; background: rgba(90,60,30,.9); }
 #game .tf-pick .tf-small .tf-tile, #game .tf-pick .tf-teams .tf-tile { flex-direction: row; padding: .8vmin 1.6vmin; }
 #game .tf-pick .tf-list { flex-direction: column; align-items: stretch; }
-#game .tf-pick .tf-swatch { border-radius: .6vmin; border: 1px solid rgba(255,255,255,.4); }
+#game .tf-pick .tf-pic { display: flex; align-items: center; justify-content: center; }
+#game .tf-pick .tf-pic > canvas { max-width: 100%; max-height: 100%; }
+#game .tf-pick .tf-even .tf-tile { width: var(--tf-tile-w); min-width: 0; box-sizing: border-box; }
+#game .tf-pick .tf-even .tf-tile span { white-space: nowrap; font-size: min(100%, calc(var(--tf-tile-w) / 6.2)); }
 `;
   document.head.append(s);
 }

@@ -1,7 +1,7 @@
 // The shell's screens (menu.js items). Simple, like Quakespasm's menus: a few clear choices, the
 // rest fixed in sharequake.cfg (src/engine/config.js).
 
-import { settings, onSettings, ACTIONS, TF_ACTIONS, QUAKE_ONLY, PAD_ACTIONS, COLOURS, CROSSHAIR_STYLES, CROSSHAIR_COLOURS, bindingsOf } from './settings.js';
+import { settings, onSettings, ACTIONS, TF_ACTIONS, QUAKE_ONLY, PAD_ACTIONS, COLOURS, CROSSHAIR_STYLES, CROSSHAIR_COLOURS, TOUCH_BUTTONS, bindingsOf } from './settings.js';
 import { crosshairIcon } from './crosshair.js';
 import { listSaves, getSave, putSave, SLOTS, QUAKE_BOOK } from '../storage/saves.js';
 import { Session, makeRoom, listRooms, brokerUrl, serverUrl } from '../online/session.js';
@@ -793,12 +793,11 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     title: 'Options',
     items: () => [
       { type: 'text', ...opt('Player name', 'playerName'), max: 15 },
-      ...(app.session?.room ? [{ type: 'info', lines: ['In the room: everyone sees your new name, colours and skin'], color: 'gray' }] : []),
       { type: 'dropdown', ...opt('Shirt colour', 'topColor'), options: COLOURS.map((c, i) => [i, c]), color: colourOf, disabled: teamColours() },
       { type: 'dropdown', ...opt('Pants colour', 'bottomColor'), options: COLOURS.map((c, i) => [i, c]), color: colourOf, disabled: teamColours() },
-      ...(teamColours() ? [{ type: 'info', lines: ['Your team sets the colours in this game'], color: 'gray' }] : []),
+      ...(teamColours() ? [{ type: 'info', lines: ['Set by your team'], color: 'gray' }] : []),
       { type: 'dropdown', ...opt('Skin', 'skin'), options: skinOptions(), icon: (v, size) => skinIcon(app, v, size), disabled: tfSkin() },
-      ...(tfSkin() ? [{ type: 'info', lines: ['Your class sets the skin in Team Fortress'], color: 'gray' }] : []),
+      ...(tfSkin() ? [{ type: 'info', lines: ['Set by your class'], color: 'gray' }] : []),
       { type: 'toggle', ...opt('Shareware look', 'look'), hint: 'Quake shareware art over LibreQuake' },
       { type: 'gap' },
       { type: 'action', label: 'Video', run: () => go(S.video()) },
@@ -859,8 +858,29 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
         },
       })),
       { type: 'gap' },
-      { type: 'para', text: 'Move them with Move the controls during a Team Fortress game.', color: 'gray' },
+      { type: 'para', text: 'Move them in Move the controls, in a game.', color: 'gray' },
       { type: 'action', label: 'Reset', run: () => { update({ tfButtons: {} }); app.menu.render(); } },
+    ],
+  });
+
+  // The touch controls' own buttons (src/input/touch.js): each shown or hidden, and its size. They
+  // move in "Move the controls". (Menu always shows: it is the way out.)
+  S.touchButtons = () => ({
+    title: 'Touch Buttons',
+    items: () => [
+      ...TOUCH_BUTTONS.map(([id, label]) => ({
+        type: 'choice', label,
+        disabled: id === 'fireStick' && settings.touchFireStick === 'off',
+        options: [...(id === 'fireStick' ? [] : [['off', 'Hidden']]), ['0.75', 'Small'], ['1', 'Normal'], ['1.35', 'Large']],
+        get: () => { const b = settings.touchButtons?.[id] || {}; return b.on === false ? 'off' : String(b.size || 1); },
+        set: (v) => {
+          const b = { ...(settings.touchButtons?.[id] || {}) };
+          if (v === 'off') b.on = false; else { b.on = true; b.size = Number(v); }
+          update({ touchButtons: { ...settings.touchButtons, [id]: b } });
+        },
+      })),
+      { type: 'gap' },
+      { type: 'action', label: 'Reset', run: () => { update({ touchButtons: {} }); app.menu.render(); } },
     ],
   });
 
@@ -872,7 +892,11 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       { type: 'choice', label: 'Layout',
         options: [[0, 'Single thumbpad'], [1, 'Dual thumbpad'], [2, 'Direction wheel'], [3, 'Modern (swipe look)']],
         get: () => settings.touchScheme, set: (v) => update({ touchScheme: v, touchLayout: null }) },
+      // (a stick that aims and fires: src/input/touch.js fireStick)
+      { type: 'choice', label: 'Fire stick', options: [['off', 'Off'], ['extra', 'Extra'], ['swap', 'As right stick']],
+        get: () => settings.touchFireStick, set: (v) => update({ touchFireStick: v }) },
       { type: 'action', label: 'Move the controls', run: () => app.editTouchLayout() },
+      { type: 'action', label: 'Buttons', run: () => go(S.touchButtons()) },
       { type: 'action', label: 'Team Fortress buttons', run: () => go(S.tfButtons()) },
       { type: 'gap' },
       { type: 'slider', label: 'Move stick size', min: 0, max: 8,
@@ -919,7 +943,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       { type: 'heading', label: 'Team Fortress', left: true },
       ...TF_ACTIONS.map((a) => bindItem(TF_ACTIONS, 'tfBindings', a)),
       { type: 'heading', label: 'Shared with Quake', left: true },
-      { type: 'para', text: 'A Team Fortress key wins over the same key below while you play Team Fortress.', color: 'gray' },
+      { type: 'para', text: 'These win over the Quake keys in Team Fortress.', color: 'gray' },
       ...ACTIONS.filter(([id]) => !QUAKE_ONLY.has(id)).map((a) => bindItem(ACTIONS, 'bindings', a)),
     ],
   });

@@ -172,9 +172,9 @@ export function modsTab(app, { mode = 'single', play = null, useInRoom = null, t
           P(c.title + (c.version ? ` ${c.version}` : ''), { center: true, color: 'gold' }),
           c.author ? P(`By ${c.author}.`, { center: true }) : null,
           P([c.year, KIND_NAME[c.kind], c.size ? `${mb(c.size)} download` : '', m?.bytes ? `${mb(m.bytes)} unpacked` : ''].filter(Boolean).join('  -  '), { center: true }),
-          m?.desktop ? P('Big: for a desktop computer, not a phone. The first game downloads all of it.', { center: true, color: 'red' }) : null,
+          m?.desktop ? P('Large download: best on a computer.', { center: true, color: 'red' }) : null,
           c.why ? P(`${c.why}: it can't be played here.`, { center: true, color: 'red' }) : null,
-          subbed ? P('Subscribed: kept on this device.', { center: true, color: 'green' }) : left === 0 ? P('On this device.', { center: true, color: 'gray' }) : null,
+          subbed ? P('Subscribed.', { center: true, color: 'green' }) : left === 0 ? P('On this device.', { center: true, color: 'gray' }) : null,
           RULE,
           c.why ? null : { type: 'action', label: pickLabel(c), run: () => pick(c) },
           // (its own saved games: a mod's are kept apart from Quake's and every other mod's)
@@ -191,7 +191,7 @@ export function modsTab(app, { mode = 'single', play = null, useInRoom = null, t
           m?.license || c.map?.license ? P(m?.license || c.map.license, { color: 'gray' }) : null,
           m?.page ? P(host(m.page), { color: 'gray' }) : null,
           q ? P(`Quaddicted: ${q.file}`, { color: 'gray' }) : null,
-          m?.base === 'shareware' ? P('Plays over the Quake shareware.', { color: 'gray' }) : m || q ? P("Plays over LibreQuake: its monsters and art where the mod uses id's.", { color: 'gray' }) : null,
+          m?.base === 'shareware' ? P('Plays over the Quake shareware.', { color: 'gray' }) : m || q ? P("Uses LibreQuake's art.", { color: 'gray' }) : null,
         ].filter(Boolean);
       },
     };
@@ -222,7 +222,7 @@ export function modsTab(app, { mode = 'single', play = null, useInRoom = null, t
     if (st.tab === 'subscribed') {
       const subs = subscriptions();
       const list = subs.map((s) => (s.ref.startsWith('qd:') ? (s.card ? fromQd(s.card) : null) : all.find((c) => c.ref === s.ref))).filter(Boolean);
-      return list.length ? list.map(cardItem) : [P('No subscriptions yet. Subscribe to a mod to keep it on this device.', { center: true, color: 'gray' })];
+      return list.length ? list.map(cardItem) : [P('No subscriptions yet.', { center: true, color: 'gray' })];
     }
     const out = st.results.map((x) => cardItem(fromQd(x)));
     if (st.loading && !st.results.length) out.push(P("Asking Quaddicted's database...", { center: true, color: 'gray' }));

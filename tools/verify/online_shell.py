@@ -195,7 +195,6 @@ def main():
             # ---- Options from the room, and back ----
             click(B, 'buttons', 'Options')
             check('Options opens from the room', wait(B, lambda: B.evaluate('window.__shell.menu.screen?.title') == 'Options', 5))
-            check('Options says the room sees a new name', B.evaluate('window.__shell.menu.items.some(i => i.type === "info" && /everyone sees your new name/.test(i.lines[0]))'))
             choose(B, 'Player name')
             B.keyboard.press('Control+A')
             B.keyboard.type('Charlie')

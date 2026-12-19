@@ -48,8 +48,13 @@ def main():
     with sync_playwright() as p:
         b = launch(p)
 
-        def run(quality):
-            page = new_page(b, viewport={'width': W, 'height': H})
+        def run(quality, device=None):
+            if device:
+                ctx = b.new_context(**p.devices[device])
+                ctx.add_init_script(path=os.path.join(HERE, 'nolock.js'))
+                page = ctx.new_page()
+            else:
+                page = new_page(b, viewport={'width': W, 'height': H})
             page.add_init_script("localStorage.setItem('sharequake:settings', JSON.stringify({ videoQuality: '%s' }))" % quality)
             log, errors = [], []
             page.on('console', lambda m: log.append(m.text))
@@ -98,7 +103,7 @@ def main():
             alive = wait(page, lambda: any('light-alive' in l for l in log[n:]), 10)
             if a.shots:
                 os.makedirs(a.shots, exist_ok=True)
-                page.screenshot(path=os.path.join(a.shots, f'light-{quality}.png'))
+                page.screenshot(path=os.path.join(a.shots, f'light-{quality}{"-" + device.split()[0] if device else ""}.png'))
             check(f'{quality}: the game runs', alive and not errors, '; '.join(errors[:3]))
             page.close()
             return c
@@ -109,6 +114,13 @@ def main():
         check('Full: the canvas the window\'s size', c[0] >= W - 2 and c[2] >= W - 2, str(c))
         c = run('auto')
         check('Auto (software here): light', c[0] <= 960, str(c))
+        # phones draw at pixel ratios above 2 (ShareDoom 1.0.12 drew zoomed into a corner there): FTE
+        # draws to whatever the canvas is, so the canvas must keep the view's shape and fill it
+        for dev in ['Pixel 7 landscape', 'iPhone 13 landscape']:
+            for q in ['high', 'low']:
+                c = run(q, dev)
+                check(f'{dev}, {"Full" if q == "high" else "Light"}: the canvas the view\'s shape, filling it',
+                      abs(c[0] / c[1] - c[2] / c[3]) < 0.02 and c[0] >= c[2] and c[3] >= 300, str(c[:4]))
         b.close()
 
     print('ALL PASS' if not fails else f'{len(fails)} FAILED')

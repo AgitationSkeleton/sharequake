@@ -326,6 +326,46 @@ def main():
         up = page.evaluate('navigator.getGamepads().filter(Boolean).some(p => p.id.includes("touch") && p.buttons[0].pressed)')
         check('Jump is held while touched', down and not up)
 
+        # Touch buttons: each hidden or sized (Scoreboard hidden, Jump large; Menu always there)
+        sets = lambda v: page.evaluate("(v) => import('/src/shell/settings.js').then((m) => m.update(v))", v)
+        huds_now = lambda: page.evaluate('''(() => { const h = window.__shell.touch.huds, out = {};
+            for (const [k, v] of Object.entries(h)) out[k] = { x: v.x + v.w / 2, y: v.y + v.h / 2, w: v.w };
+            return out; })()''')
+        sets({'touchButtons': {'map': {'on': False}, 'jump': {'size': 1.35}}})
+        page.wait_for_timeout(400)
+        h2 = huds_now()
+        check('Touch buttons: Scoreboard hidden, Jump larger, Menu there', 'map' not in h2 and 'menu' in h2 and h2['jump']['w'] > huds['jump']['w'] * 1.25,
+              ', '.join(sorted(h2)))
+
+        # the fire stick: held, it fires; pushed right, it keeps turning right (Quake's yaw shrinks)
+        yaw = lambda: page.evaluate('__shell.engine.mod._sharequake_view_angle(1)')
+        for mode in ('extra', 'swap'):
+            sets({'touchButtons': {}, 'touchFireStick': mode})
+            page.wait_for_timeout(400)
+            h3 = huds_now()
+            fs = h3.get('fireStick')
+            gone = {1: 'turnStick', 2: 'turnRotor'}.get(a.scheme, 'fire')
+            check(f'Fire stick {mode}: there' + (f', in place of {gone}' if mode == 'swap' else ', the rest as they were'),
+                  bool(fs) and ((gone not in h3) if mode == 'swap' else all(k in h3 for k in huds)), ', '.join(sorted(h3)))
+            if not fs:
+                continue
+            a0 = os.path.join(a.shots, f'fs0-{mode}.png'); shot(page, a0)
+            y0 = yaw()
+            touch('touchStart', [(7, (fs['x'], fs['y']))])
+            page.wait_for_timeout(100)
+            for k in range(1, 8):
+                touch('touchMove', [(7, (fs['x'] + fs['w'] * 0.45 * k / 7, fs['y']))])
+                page.wait_for_timeout(30)
+            page.wait_for_timeout(900)
+            touch('touchEnd', [])
+            page.wait_for_timeout(500)
+            a1 = os.path.join(a.shots, f'fs1-{mode}.png'); shot(page, a1)
+            d = ((yaw() - y0 + 180) % 360) - 180
+            check(f'Fire stick {mode}: held it fires, pushed right it turns right', d < -20 and diff(a0, a1, AMMO) > 2,
+                  f'{d:+.1f} degrees, ammo {diff(a0, a1, AMMO):.1f}')
+        sets({'touchFireStick': 'off'})
+        page.wait_for_timeout(400)
+
         # menu: the menu button opens the pause menu; nothing is held under it
         M = huds['menu']
         touch('touchStart', [(4, (M['x'], M['y']))])

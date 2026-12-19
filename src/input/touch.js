@@ -37,6 +37,10 @@ const SWIPE_DEGREES = 180;              // a swipe across the whole width turns 
 const PITCH_DEADBAND = 0.12;            // the turn stick's y axis (looking up and down): wider, so turning does not tilt the view
 const STICK_TURN_RATE = 45;            // degrees a second the turn stick turns at full tilt, Look speed across 5 (measured: touch.py)
 const PITCH_SPEED = 120;                // degrees a second the turn stick looks up or down at full tilt, at Look speed 5
+const FIRESTICK_TURN = 160;             // degrees a second the fire stick turns at full tilt, at Look speed across 5
+const FIRESTICK_PITCH = 100;            // ... and looks up or down, at Look speed up/down 5
+const FIRESTICK_DEADBAND = 0.1;         // of its radius: a thumb that just lands fires without turning
+const HIDEABLE = new Set(['fire', 'jump', 'next', 'map', 'weaponSelect']);   // (Touch buttons; Menu always shows)
 const GS_LEVEL = 0, GS_FINALE = 2;
 const PST_DEAD = 1;
 
@@ -298,12 +302,14 @@ export class TouchControls {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const s = this.hooks.settings();
     // iOS uses the small sticks when the display is at least 1024 wide (iPad).
-    const base = schemeLayout(s.touchScheme, r.width >= 1024);
+    const base = fireStickLayout(schemeLayout(s.touchScheme, r.width >= 1024), s);
     const custom = s.touchLayout && s.touchLayout.scheme === s.touchScheme ? s.touchLayout.spots : {};
+    const own = s.touchButtons || {};
     this.huds = {};
     for (const [name, [cx, cy, size]] of Object.entries(base)) {
+      if (HIDEABLE.has(name) && own[name]?.on === false && !this.editing) continue;     // (Touch buttons: hidden)
       const [x, y] = custom[name] || [cx, cy];
-      this.huds[name] = this.spot(name, x, y, size);
+      this.huds[name] = this.spot(name, x, y, size * (own[name]?.size || 1));
     }
   }
 
@@ -321,7 +327,7 @@ export class TouchControls {
 
   key() {
     const s = this.hooks.settings();
-    return `${s.touchScheme}|${JSON.stringify(s.touchLayout)}`;
+    return `${s.touchScheme}|${JSON.stringify(s.touchLayout)}|${JSON.stringify(s.touchButtons)}|${s.touchFireStick}|${!!this.editing}`;
   }
 
   /** iOS SetHudSpot: x, y scale per axis; the size by the smaller ratio. */
@@ -443,6 +449,8 @@ export class TouchControls {
     const f = this.huds.fire, j = this.huds.jump, x = t.startX, y = t.startY;
     if (f && inside(x, y, f.x - f.w / 2, f.y - f.h / 2, f.w * 2, f.h * 2)) return true;
     if (j && inside(x, y, j.x - j.w / 4, j.y - j.h / 4, j.w * 1.5, j.h * 1.5)) return true;
+    const fs = this.huds.fireStick;
+    if (fs && inside(x, y, fs.x, fs.y, fs.w, fs.h)) return true;
     return (this.extraHuds || []).some((b) => inside(x, y, b.x, b.y, b.w, b.h));
   }
 
@@ -481,12 +489,12 @@ export class TouchControls {
     }
     if (lk.touch) this.swipe(lk.touch, s);
     const f = H.fire;
-    for (const t of this.touches.values()) {
+    for (const t of f ? this.touches.values() : []) {
       if (t.owner || !t.down || !inside(t.startX, t.startY, f.x - f.w / 2, f.y - f.h / 2, f.w * 2, f.h * 2)) continue;
       if (t.lx === undefined) { t.lx = t.x; t.ly = t.y; }
       this.swipe(t, s);                                      // (Fire and aim)
     }
-    if (this.pitch || lk.touch) looking = true;     // (a finger on the look area holds the view)
+    if (this.pitch || lk.touch || H.fireStick?.touch) looking = true;     // (a finger on the look area holds the view)
     if (this.yaw || this.pitch) eng.touchAddLook(this.yaw || 0, this.pitch || 0);
     this.yaw = this.pitch = 0;
     this.lookspring(eng, s, looking);
@@ -686,6 +694,7 @@ export class TouchControls {
       return;
     }
 
+    if (this.weaponSelect && !H.weaponSelect) this.weaponSelect = false;
     if (this.weaponSelect) {
       eng.touchAxes(0, 0, 0, 0);
       for (const hud of Object.values(H)) if (hud.touch || hud === H.weaponSelect) this.updateHud(hud);
@@ -709,13 +718,14 @@ export class TouchControls {
 
     if (H.moveStick) { this.modern(eng, s); return; }
 
-    // gameplay controls
+    // gameplay controls (the fire stick first: a touch that lands on it is its)
+    const fsFire = this.fireStick(s);
     this.updateHud(H.forwardStick);
     this.updateHud(H.sideStick);
     this.updateHud(H.turnStick);
     this.updateHud(H.turnRotor);
     this.updateHud(H.weaponSelect);
-    const ws = H.weaponSelect.touch;
+    const ws = H.weaponSelect?.touch;
     if (ws && ws.down && ws.stateCount === 1) this.weaponSelect = true;
 
     // one touch drives both elements of a combined stick
@@ -729,8 +739,9 @@ export class TouchControls {
 
     // fire never claims a touch
     const f = H.fire;
-    const fire = !!this.anyTouchIn(f.x - f.w / 2, f.y - f.h / 2, f.w * 2, f.h * 2);
-    f.active = fire;
+    const fireBtn = !!(f && this.anyTouchIn(f.x - f.w / 2, f.y - f.h / 2, f.w * 2, f.h * 2));
+    if (f) f.active = fireBtn;
+    const fire = fireBtn || fsFire;
 
     if (H.forwardStick) H.forwardStick.scale = s.touchMoveSize / 128;
     if (H.sideStick) H.sideStick.scale = s.touchMoveSize / 128;
@@ -766,12 +777,76 @@ export class TouchControls {
       if (H.turnStick && H.turnStick.vx !== H.forwardStick.vx) this.drawStick(H.turnStick, 'turn');
       if (H.turnRotor) this.drawRotor(H.turnRotor);
     }
-    this.drawButton(f, 'fire', fire);
+    this.drawButton(f, 'fire', fireBtn);
+    this.drawFireStick(H.fireStick);
     this.drawButton(H.jump, 'jump', jump);
     this.drawButton(H.menu, 'menu');
     this.drawButton(H.map, 'scores', eng.scores);
     if (this.button(H.menu)) this.hooks.onMenu();
     if (this.button(H.map)) eng.automap(true);
+  }
+
+  // ---- the fire stick (Touch controls > Fire stick) --------------------------
+
+  /**
+   * A stick that aims and fires: a touch that lands on it fires until it lifts, and pushed away from
+   * where it landed it turns and looks up and down, at rates (a held push keeps turning), gently
+   * near the centre (the push squared) for fine aim. Look speeds and inverts apply. Returns true
+   * while it fires.
+   */
+  fireStick(s) {
+    const hud = this.huds.fireStick;
+    if (!hud) return false;
+    hud.atLimit = false;
+    if (hud.touch && !hud.touch.down) hud.touch = null;
+    if (!hud.touch) {
+      for (const t of this.touches.values()) {
+        if (t.owner || !t.down || !inside(t.startX, t.startY, hud.x, hud.y, hud.w, hud.h)) continue;
+        hud.touch = t; t.owner = hud;
+        hud.downX = t.startX; hud.downY = t.startY;
+        break;
+      }
+    }
+    const t = hud.touch;
+    if (!t) return false;
+    const r = hud.w / 2;
+    let fx = (t.x - hud.downX) / r, fy = (t.y - hud.downY) / r;
+    const len = Math.hypot(fx, fy);
+    if (len > 1) { fx /= len; fy /= len; hud.atLimit = true; }
+    const m = Math.min(1, len);
+    if (m > FIRESTICK_DEADBAND) {
+      const k = ((m - FIRESTICK_DEADBAND) / (1 - FIRESTICK_DEADBAND)) ** 2 / m;     // (squared: fine near the centre)
+      const yaw = fx * k * FIRESTICK_TURN * lookH(s) * this.dt, pitch = fy * k * FIRESTICK_PITCH * lookV(s) * this.dt;
+      this.yaw = (this.yaw || 0) + (s.touchInvertX ? -yaw : yaw);
+      this.pitch = (this.pitch || 0) + (s.touchInvertY ? -pitch : pitch);
+    }
+    return true;
+  }
+
+  /** The fire stick: a ring with the fire mark, and a knob under the thumb while held. */
+  drawFireStick(hud) {
+    if (!hud) return;
+    const g = this.ctx;
+    const r = hud.w / 2, held = !!hud.touch?.down && !this.editing;
+    const cx = hud.x + r, cy = hud.y + r;
+    const col = held ? (hud.atLimit ? 'rgba(128,255,128,.75)' : 'rgba(255,128,128,.8)') : 'rgba(255,255,255,.45)';
+    g.save();
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = Math.max(2, r * 0.06);
+    g.beginPath(); g.arc(cx, cy, r * 0.96, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(cx, cy, r * 0.3, 0, Math.PI * 2); g.stroke();
+    g.beginPath();
+    for (const [a, b] of [[0.42, 0.75]]) {
+      g.moveTo(cx - r * b, cy); g.lineTo(cx - r * a, cy); g.moveTo(cx + r * a, cy); g.lineTo(cx + r * b, cy);
+      g.moveTo(cx, cy - r * b); g.lineTo(cx, cy - r * a); g.moveTo(cx, cy + r * a); g.lineTo(cx, cy + r * b);
+    }
+    g.stroke();
+    if (held) {
+      const dx = hud.touch.x - hud.downX, dy = hud.touch.y - hud.downY, len = Math.hypot(dx, dy);
+      const k = len > r ? r / len : 1;
+      g.globalAlpha = 0.7;
+      g.beginPath(); g.arc(cx + dx * k, cy + dy * k, r * 0.3, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
   }
 
   // ---- the Modern layout (scheme 3: ours, not in iOS) ------------------------
@@ -820,14 +895,15 @@ export class TouchControls {
   modern(eng, s) {
     const H = this.huds;
     this.updateHud(H.weaponSelect);
-    const ws = H.weaponSelect.touch;
+    const ws = H.weaponSelect?.touch;
     if (ws && ws.down && ws.stateCount === 1) this.weaponSelect = true;
 
     // buttons first: a touch that lands on one is that button's
+    const fsFire = this.fireStick(s);
     const fireT = this.holdButton(H.fire);
     const jumpT = this.holdButton(H.jump);
     this.holdButton(H.next);
-    if (H.next.fresh) eng.touchPress(4, 0);
+    if (H.next?.fresh) eng.touchPress(4, 0);
     // (menu and scores sit in the left half: they claim their touches before the move stick can)
     const menu = this.button(H.menu), map = this.button(H.map);
     this.jumpWanted = !!jumpT;
@@ -878,7 +954,7 @@ export class TouchControls {
     }
     if (lk.touch) this.swipe(lk.touch, s);
     if (fireT) this.swipe(fireT, s);
-    const looking = !!(this.pitch || lk.touch || fireT);
+    const looking = !!(this.pitch || lk.touch || fireT || fsFire);
     if (this.yaw || this.pitch) eng.touchAddLook(this.yaw || 0, this.pitch || 0);
     this.yaw = this.pitch = 0;
     this.lookspring(eng, s, looking);
@@ -890,10 +966,11 @@ export class TouchControls {
     const tturn = -tiltTurn * TouchControls.deadBand(this.tilt, TILT_DEADBAND);
     forward = Math.max(-TURBO, Math.min(TURBO, Math.round(forward)));
     side = Math.max(-TURBO, Math.min(TURBO, Math.round(side)));
-    eng.touchAxes(forward, side, Math.round(tturn), fireT ? 1 : 0);
+    eng.touchAxes(forward, side, Math.round(tturn), fireT || fsFire ? 1 : 0);
 
     if (s.drawControls) this.drawFloatStick(mv, s);
     this.drawButton(H.fire, 'fire', !!fireT);
+    this.drawFireStick(H.fireStick);
     this.drawButton(H.jump, 'jump', !!jumpT);
     this.drawButton(H.next, 'next');
     this.drawButton(H.menu, 'menu');
@@ -1244,6 +1321,7 @@ export class TouchControls {
     if (H.turnRotor) this.drawRotor(H.turnRotor);
     this.drawFloatStick(H.moveStick, this.hooks.settings());
     this.drawButton(H.fire, 'fire');
+    this.drawFireStick(H.fireStick);
     this.drawButton(H.jump, 'jump');
     this.drawButton(H.next, 'next');
     this.drawButton(H.menu, 'menu');
@@ -1264,6 +1342,28 @@ export class TouchControls {
 }
 
 function inside(px, py, x, y, w, h) { return px >= x && px < x + w && py >= y && py < y + h; }
+
+/**
+ * The fire stick in a scheme's layout (settings.touchFireStick): 'extra', a stick of its own to the
+ * left of the right-hand controls; 'swap', in the right stick's place (Dual thumbpad's turn stick,
+ * the direction wheel), or Fire's where there is none (Single thumbpad, Modern).
+ */
+export function fireStickLayout(L, s) {
+  const mode = s.touchFireStick;
+  if (mode !== 'extra' && mode !== 'swap') return L;
+  const out = { ...L };
+  if (mode === 'extra') {
+    out.fireStick = [290, 150, 96];
+    return out;
+  }
+  const single = L.turnStick && L.forwardStick && L.turnStick[0] === L.forwardStick[0] && L.turnStick[1] === L.forwardStick[1];
+  const from = L.turnRotor ? 'turnRotor' : L.turnStick && !single ? 'turnStick' : 'fire';
+  const [x, y, size] = L[from];
+  const d = Math.max(size, 96), h = d / 2;
+  out.fireStick = [Math.min(Math.max(x, h), VW - h), Math.min(Math.max(y, h), BOTTOM - h), d];   // (whole on the screen)
+  delete out[from];
+  return out;
+}
 
 // Look speeds as factors (5: 1x): Horizontal and Vertical look speed (settings.js)
 const lookH = (s) => (s.touchLookH ?? s.touchLook ?? 5) / 5;

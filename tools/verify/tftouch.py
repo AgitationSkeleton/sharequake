@@ -137,6 +137,8 @@ def main():
         snap('team')
         teams = page.evaluate('[...document.querySelectorAll(".tf-pick .tf-tile")].map(t => t.dataset.team)')
         check("TF's team menu brings up the team picker (Blue, Red)", k and all(t in teams for t in ('blue', 'red')), teams)
+        tp = page.evaluate('[...document.querySelectorAll(".tf-pick .tf-tile")].map(t => !!t.querySelector("canvas.skinpic") && !t.querySelector(".tf-swatch"))')
+        check('teams: the default player in each team\'s colours, no colour blocks', tp and all(tp), tp)
         tap_el('.tf-pick .tf-tile[data-team="red"]')
         k = wait(lambda: picker() == 'class', 15, page)
         check('Red sends its impulse (2); the player is on the red team', 'impulse 2' in cmds() and wait(lambda: info('team') == 'red', 5, page),
@@ -153,6 +155,14 @@ def main():
         rnd = page.evaluate('''(() => { const t = [...document.querySelectorAll(".tf-pick .tf-tile")].find((x) => /random/i.test(x.textContent));
           return t ? { glyph: !!t.querySelector('canvas.tf-glyph'), swatch: !!t.querySelector('.tf-swatch') } : null; })()''')
         check('Random class: a question mark in Quake\'s font, not a colour swatch', rnd and rnd['glyph'] and not rnd['swatch'], rnd)
+        geo = page.evaluate('''(() => { const rows = [...document.querySelectorAll(".tf-pick .tf-row")].filter((r) => r.querySelector(".tf-tile"));
+          const vw = document.querySelector(".tf-pick").getBoundingClientRect();
+          return rows.map((r) => [...r.querySelectorAll(".tf-tile")].map((t) => { const b = t.getBoundingClientRect(), l = t.querySelector("span").getBoundingClientRect();
+            return [Math.round(b.left - vw.left), Math.round(vw.right - b.right), Math.round(b.width), Math.round(b.height), Math.round(l.top - b.top)]; })); })()''')
+        flat = [t for r in geo for t in r]
+        even = len({t[2] for t in flat}) == 1 and len({t[3] for t in flat}) == 1 and len({t[4] for t in flat}) == 1
+        centred = all(abs(r[0][0] - r[-1][1]) <= 2 for r in geo)
+        check('class tiles: all one size, names level, each row centred', even and centred, geo)
         page.evaluate('window.__cmds.length = 0')
         tap_el('.tf-pick .tf-tile[data-cls="spy"]')
         check('Spy sends its impulse (8)', 'impulse 8' in cmds(), cmds())
