@@ -14,6 +14,8 @@ import { creditsScreens } from './screens-credits.js';
 import { lqAllEntries, missing, fetchAll, mapKnown } from '../content/loader.js';
 import { modsTab } from './screens-mods.js';
 import { curatedMod, qdLookup, qdGame, subscriptions } from '../content/mods.js';
+import { TfTouch } from '../input/tftouch.js';
+import { gpuInfo } from '../engine/gpu.js';
 
 const SKILLS = [[0, 'Easy'], [1, 'Normal'], [2, 'Hard'], [3, 'Nightmare']];
 const BOT_SKILL = [[0.25, 'Easy'], [0.5, 'Normal'], [0.75, 'Hard'], [1, 'Nightmare']];
@@ -373,11 +375,14 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
   //                if it has one); the address shows it while the page is in a room (not in the apps)
   const ACCESS = [['public', 'Public'], ['password', 'Password'], ['invite', 'Invite only']];
   const HOST_KEY = 'sharequake:host';
+  // A room's start: everyone else says they are ready first, or the host starts whenever they like
+  const START_RULES = [[true, 'Everyone ready'], [false, "Host's call"]];
   const loadHost = () => { try { return JSON.parse(localStorage.getItem(HOST_KEY) || '{}') || {}; } catch { return {}; } };
   const savedHost = loadHost();
   const host = {
     name: typeof savedHost.name === 'string' && savedHost.name ? savedHost.name.slice(0, 24) : `${settings.playerName}'s room`,
     access: ACCESS.some(([a]) => a === savedHost.access) ? savedHost.access : 'public',
+    readyUp: savedHost.readyUp !== false,
     password: '', status: '',
   };
   // the host's last game: a new room starts with it (sent once the room lets us in)
@@ -404,6 +409,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       { type: 'text', label: 'Room name', max: 24, get: () => host.name, set: (v) => { host.name = v.trim() || host.name; } },
       { type: 'dropdown', label: 'Privacy', options: ACCESS, get: () => host.access, set: (v) => { host.access = v; app.menu.render(); } },
       ...(host.access === 'password' ? [{ type: 'text', label: 'Password', max: 16, get: () => host.password, set: (v) => { host.password = v; } }] : []),
+      { type: 'dropdown', label: 'Start', options: START_RULES, get: () => host.readyUp !== false, set: (v) => { host.readyUp = v; } },
       { type: 'gap' },
       { type: 'action', label: 'Create room', run: () => hostRoom() },
       P(host.status || 'You choose the game in the room.', host.status ? 'red' : 'gray'),
@@ -440,10 +446,10 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
   };
   async function hostRoom() {
     if (host.access === 'password' && !host.password) return setStatus('Set a password, or choose another privacy.');
-    saveHost({ name: host.name, access: host.access });
+    saveHost({ name: host.name, access: host.access, readyUp: host.readyUp !== false });
     setStatus('Making the room...');
     try {
-      const code = await makeRoom({ name: host.name, access: host.access, password: host.password });
+      const code = await makeRoom({ name: host.name, access: host.access, password: host.password, readyUp: host.readyUp !== false });
       host.status = '';
       joinRoom(code, host.password, { made: true });
     } catch (e) { setStatus(e.message); }
@@ -698,6 +704,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
         ...(st.mode !== 'tf' ? [{ type: 'toggle', label: 'Weapons stay', readonly: ro, get: () => !!st.weaponsStay, set: set('weaponsStay') }] : []),
         ...(st.mode !== 'tf' ? [{ type: 'toggle', label: 'Quad drop', readonly: ro, get: () => !!st.quadDrop, set: set('quadDrop') }] : []),
         { type: 'toggle', label: 'Allow exit', readonly: ro, get: () => st.allowExit !== false, set: set('allowExit') },
+        dd('Start', START_RULES, () => st.readyUp !== false, set('readyUp')),
         { type: 'toggle', label: 'Autohop allowed', readonly: ro, get: () => !!st.autohop, set: set('autohop') },
       );
     }
@@ -743,7 +750,8 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       [MODES.find(([m]) => m === st.mode)?.[1] || '', 'gray'],
     ];
   }
-  const startProblem = (r) => (r.members.some((m) => m.id !== r.host && !m.ready) ? 'Waiting for everyone to be ready.' : '');
+  // (Start: Everyone ready, or the host's call: settings.readyUp, chosen with the room)
+  const startProblem = (r) => (r.settings?.readyUp !== false && r.members.some((m) => m.id !== r.host && !m.ready) ? 'Waiting for everyone to be ready.' : '');
   const kickScreen = (m) => ({
     title: 'Kick',
     items: [
@@ -836,6 +844,26 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
     const DM = window.DeviceMotionEvent;
     if (DM?.requestPermission) { try { await DM.requestPermission(); } catch { /* denied */ } }
   };
+  // Team Fortress's touch buttons (src/input/tftouch.js): each shown or hidden, and its size. They
+  // move in "Move the controls" during a Team Fortress game.
+  S.tfButtons = () => ({
+    title: 'Team Fortress Buttons',
+    items: () => [
+      ...TfTouch.allButtons().map(([id, label]) => ({
+        type: 'choice', label, options: [['off', 'Hidden'], ['0.75', 'Small'], ['1', 'Normal'], ['1.35', 'Large']],
+        get: () => { const b = settings.tfButtons?.[id] || {}; return b.on === false ? 'off' : String(b.size || 1); },
+        set: (v) => {
+          const b = { ...(settings.tfButtons?.[id] || {}) };
+          if (v === 'off') b.on = false; else { b.on = true; b.size = Number(v); }
+          update({ tfButtons: { ...settings.tfButtons, [id]: b } });
+        },
+      })),
+      { type: 'gap' },
+      { type: 'para', text: 'Move them with Move the controls during a Team Fortress game.', color: 'gray' },
+      { type: 'action', label: 'Reset', run: () => { update({ tfButtons: {} }); app.menu.render(); } },
+    ],
+  });
+
   S.touch = () => ({
     title: 'Touch Controls',
     items: () => [
@@ -845,13 +873,23 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
         options: [[0, 'Single thumbpad'], [1, 'Dual thumbpad'], [2, 'Direction wheel'], [3, 'Modern (swipe look)']],
         get: () => settings.touchScheme, set: (v) => update({ touchScheme: v, touchLayout: null }) },
       { type: 'action', label: 'Move the controls', run: () => app.editTouchLayout() },
+      { type: 'action', label: 'Team Fortress buttons', run: () => go(S.tfButtons()) },
       { type: 'gap' },
       { type: 'slider', label: 'Move stick size', min: 0, max: 8,
         get: () => sizeStep(settings.touchMoveSize), set: (v) => update({ touchMoveSize: size(v) }) },
       { type: 'slider', label: 'Turn stick size', min: 0, max: 8, disabled: settings.touchScheme === 3,
         get: () => sizeStep(settings.touchTurnSize), set: (v) => update({ touchTurnSize: size(v) }) },
-      { type: 'slider', label: 'Look speed', min: 1, max: 10,
-        get: () => settings.touchLook, set: (v) => update({ touchLook: v }) },
+      { type: 'slider', label: 'Look speed across', min: 1, max: 10,
+        get: () => settings.touchLookH, set: (v) => update({ touchLookH: v }) },
+      { type: 'slider', label: 'Look speed up/down', min: 1, max: 10,
+        get: () => settings.touchLookV, set: (v) => update({ touchLookV: v }) },
+      { type: 'toggle', label: 'Invert across', get: () => settings.touchInvertX, set: (v) => update({ touchInvertX: v }) },
+      { type: 'toggle', label: 'Invert up/down', get: () => settings.touchInvertY, set: (v) => update({ touchInvertY: v }) },
+      // (the view back to level when nothing looks up or down: as Quake's lookspring)
+      { type: 'choice', label: 'Lookspring', options: [['off', 'Off'], ['release', 'On letting go'], ['1', 'After 1 second'], ['2', 'After 2 seconds']],
+        get: () => settings.touchLookspring, set: (v) => update({ touchLookspring: v }) },
+      { type: 'slider', label: 'Lookspring speed', min: 1, max: 10, disabled: settings.touchLookspring === 'off',
+        get: () => settings.touchSpringSpeed, set: (v) => update({ touchSpringSpeed: v }) },
       // (each slider sets only its own value)
       { type: 'slider', label: 'Tilt move speed', min: 0, max: 10, get: () => settings.tiltMove,
         set: (v) => { if (v && !settings.tiltMove) askMotion(); update({ tiltMove: v }); } },
@@ -908,6 +946,10 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
       { type: 'choice', ...opt('Weapon size', 'weaponSize'), options: [50, 60, 70, 80, 90, 100].map((p) => [p, `${p}%`]), hint: 'A lower Weapon FOV draws it bigger' },
       { type: 'toggle', ...opt('Damage flash', 'damageFlash') },
       { type: 'toggle', ...opt('Show FPS', 'showFps') },
+      // (Light draws a smaller picture the screen scales up, for machines without a graphics driver;
+      // Auto: light on a software renderer, src/engine/gpu.js. From the next game.)
+      { type: 'choice', label: 'Quality', options: [['auto', `Auto (${gpuInfo().software ? 'light' : 'full'})`], ['high', 'Full'], ['low', 'Light']],
+        get: () => settings.videoQuality, set: (v) => update({ videoQuality: v }) },
       ...crtItems(),
     ],
   });
@@ -986,7 +1028,7 @@ export function screens(app, { startGame, toTitle, openMenu, closeMenu, update }
         { type: 'action', label: 'Load Game', run: () => openSaves('load') },
       ] : []),
       ...(app.session ? [
-        { type: 'action', label: app.session.isHost ? 'End the game' : 'Back to the room', run: () => { const s = app.session; if (s.isHost) s.ended(); backToRoom(s); } },
+        { type: 'action', label: app.session.isHost ? 'Return to Lobby' : 'Back to the Room', run: () => { const s = app.session; if (s.isHost) s.ended(); backToRoom(s); } },
         { type: 'action', label: 'Leave room', run: () => { leaveRoom(); toTitle(); } },
       ] : [
         { type: 'action', label: 'Quit Game', run: () => toTitle() },

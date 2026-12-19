@@ -89,8 +89,10 @@ export function drawViewModel(mdl, pal, W = SW, H = SH) {
   }
 
   function raster(A, B, C) {
+    // (both sides: the depth buffer keeps what is nearest. Culling by winding dropped front faces:
+    // the screen's y runs down, the model's up, and Quake's view models are not all one winding)
     const den = (B.sx - A.sx) * (C.sy - A.sy) - (B.sy - A.sy) * (C.sx - A.sx);
-    if (den >= 0) return;                                    // its back (Quake's triangles are clockwise)
+    if (Math.abs(den) < 1e-9) return;
     const minx = Math.max(0, Math.floor(Math.min(A.sx, B.sx, C.sx))), maxx = Math.min(W - 1, Math.ceil(Math.max(A.sx, B.sx, C.sx)));
     const miny = Math.max(0, Math.floor(Math.min(A.sy, B.sy, C.sy))), maxy = Math.min(H - 1, Math.ceil(Math.max(A.sy, B.sy, C.sy)));
     for (let y = miny; y <= maxy; y++) {

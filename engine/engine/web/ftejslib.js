@@ -140,7 +140,7 @@ mergeInto(LibraryManager.library,
 			if (Module['background'] && !FTEC.bgwatch)
 			{	//a frame already asked for when the page hides would never come: ask the worker instead
 				FTEC.bgwatch = true;
-				document.addEventListener('visibilitychange', function()
+				document.addEventListener('visibilitychange', FTEC.bgvis = function()
 				{
 					if (!FTEC.aborted && document.hidden && FTEC.rafid)
 					{
@@ -720,6 +720,10 @@ mergeInto(LibraryManager.library,
 			let scale = window.devicePixelRatio;	//urgh. haxx.
 			if (scale <= 0)
 				scale = 1;
+			// [sharequake] light video (src/engine/gpu.js): the canvas at most Module.sqMaxWidth pixels
+			// across, the browser scaling it to its box
+			if (Module['sqMaxWidth'] > 0)
+				scale = Math.min(scale, Module['sqMaxWidth'] / Math.max(1, Module['canvas'].getBoundingClientRect().width));
 			//emscripten's browser library will revert sizes wrongly or something when we're fullscreen, so make sure that doesn't happen.
 //			if (Browser.isFullScreen)
 //			{

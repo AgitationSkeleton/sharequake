@@ -76,6 +76,13 @@ try {
   a.send(JSON.stringify({ type: 'chat', text: 'hi <b>there</b>' }));
   const chat = await until(() => ofType(b, 'chat')[0]);
   ok(chat && chat.name === 'Alpha' && !chat.text.includes('<'), 'chat reaches the others, cleaned');
+  // chat has a budget: five lines in five seconds; an 8 KB message is dropped
+  for (let i = 0; i < 7; i++) a.send(JSON.stringify({ type: 'chat', text: `flood ${i}` }));
+  a.send(JSON.stringify({ type: 'chat', text: 'x'.repeat(9000) }));
+  await sleep(800);
+  const flood = ofType(b, 'chat').filter((m) => /^flood /.test(m.text)).length;
+  ok(flood === 4, `chat flood: the rest of five lines in five seconds pass, the others not (${flood} of 7 after one)`);
+  ok(!ofType(b, 'chat').some((m) => m.text.length > 1000), 'a message over 8 KB is dropped');
   b.send(JSON.stringify({ type: 'settings', mode: 'tf' }));
   a.send(JSON.stringify({ type: 'settings', mode: 'team', game: 'curated', ep: 'dm', map: 'ztndm3', bots: 4, coopEp: 'e2', autohop: true, weaponsStay: false }));
   const set = await until(() => ofType(b, 'room').find((m) => m.room.settings.map === 'ztndm3'));
@@ -84,6 +91,13 @@ try {
   // Quad drop: off in a new room; the host turns it on; anything but true/false is ignored
   ok(wa.room.settings.quadDrop === false, 'a new room: Quad drop off');
   ok(wa.room.settings.allowExit === true, 'a new room: Allow exit on');
+  ok(wa.room.settings.readyUp === true, 'a new room: Start: Everyone ready (unless made otherwise)');
+  a.send(JSON.stringify({ type: 'settings', readyUp: false }));
+  ok(await until(() => ofType(b, 'room').find((m) => m.room.settings.readyUp === false)), "the host makes Start the host's call: everyone sees it");
+  a.send(JSON.stringify({ type: 'settings', readyUp: 'maybe' }));
+  await sleep(200);
+  a.send(JSON.stringify({ type: 'settings', readyUp: true }));
+  ok(await until(() => ofType(b, 'room').find((m) => m.room.settings.readyUp === true)), 'and back (anything but true/false is ignored)');
   a.send(JSON.stringify({ type: 'settings', quadDrop: true }));
   ok(await until(() => ofType(b, 'room').find((m) => m.room.settings.quadDrop === true)), 'the host turns Quad drop on: everyone sees it');
   a.send(JSON.stringify({ type: 'settings', quadDrop: 'yes', bots: 5 }));
@@ -187,6 +201,10 @@ try {
   const ranged = await fetch(SERVER + '/fetch?url=' + encodeURIComponent('https://www.quaddicted.com/files/by-sha256/54/549668ad72f070d8616913320623ec1d7fc5d7fb7fcf91fce88ea694ad22545b/prodigy_se.zip'), { headers: { Origin: ORIGIN, Range: 'bytes=0-3' } });
   const head = new Uint8Array(await ranged.arrayBuffer());
   ok(ranged.status === 206 && head.length === 4 && head[0] === 0x50 && head[1] === 0x4b, `a Range request passes through (${ranged.status}, ${head.length} bytes)`);
+  // the pass-through's rate: past 120 requests a minute from one address, 429
+  let lastStatus = 0;
+  for (let i = 0; i < 125; i++) lastStatus = (await fetch(SERVER + '/fetch?url=' + encodeURIComponent('https://example.com/x.zip'), { headers: { Origin: ORIGIN } })).status;
+  ok(lastStatus === 429, `the pass-through: too many requests from one address are refused (${lastStatus})`);
   b.close();
 
   // ---- High Scores ----

@@ -35,11 +35,13 @@ const TILT_AVERAGES = 3;                // tiltAverages
 const MODERN_DEADBAND = 0.08;           // the floating stick's, of its radius
 const SWIPE_DEGREES = 180;              // a swipe across the whole width turns this far at Look speed 5
 const PITCH_DEADBAND = 0.12;            // the turn stick's y axis (looking up and down): wider, so turning does not tilt the view
+const STICK_TURN_RATE = 45;            // degrees a second the turn stick turns at full tilt, Look speed across 5 (measured: touch.py)
 const PITCH_SPEED = 120;                // degrees a second the turn stick looks up or down at full tilt, at Look speed 5
 const GS_LEVEL = 0, GS_FINALE = 2;
 const PST_DEAD = 1;
 
 import { virtualPad, BUTTON } from './virtualpad.js';
+import { TfTouch } from './tftouch.js';
 
 // The weapon picker: each weapon's view model drawn as you hold it (src/shell/weaponpic.js, from the
 // game's own paks), in ShareDoom's grid. The player's stats come from the engine (sharequake_stat).
@@ -161,7 +163,7 @@ class QuakeTouchEngine {
 export function schemeLayout(scheme, wide) {
   const S = wide ? 64 : 128, H = S / 2;
   const L = {
-    weaponSelect: [240, 280, 40],
+    weaponSelect: [240, 284, 64],      // (the status bar face: a generous target to open the picker)
   };
   // (Quake: a Jump button beside Fire in every scheme)
   if (scheme === 1) {          // dual stick
@@ -462,10 +464,11 @@ export class TouchControls {
    */
   lookControls(eng, s, single) {
     const H = this.huds;
+    let looking = false;              // (any vertical look this frame: the lookspring waits)
     if (H.turnStick && !single && H.turnStick.touch) {
-      const rate = (PITCH_SPEED * (s.touchLook ?? 5)) / 5;
+      const rate = PITCH_SPEED * lookV(s);
       const p = this.pitchHit(H.turnStick) * rate * this.dt;
-      if (p) eng.touchAddLook(0, s.invertMouse ? -p : p);
+      if (p) { eng.touchAddLook(0, s.touchInvertY ? -p : p); looking = true; }
     }
     const lk = (this.lookHud ??= { name: 'look', touch: null });
     if (lk.touch && !lk.touch.down) lk.touch = null;
@@ -483,8 +486,27 @@ export class TouchControls {
       if (t.lx === undefined) { t.lx = t.x; t.ly = t.y; }
       this.swipe(t, s);                                      // (Fire and aim)
     }
+    if (this.pitch || lk.touch) looking = true;     // (a finger on the look area holds the view)
     if (this.yaw || this.pitch) eng.touchAddLook(this.yaw || 0, this.pitch || 0);
     this.yaw = this.pitch = 0;
+    this.lookspring(eng, s, looking);
+  }
+
+  /**
+   * Lookspring: once nothing has looked up or down for a while (Off, on letting go, or after 1 or 2
+   * seconds), the view eases back to level at the Lookspring speed. Single player and one-seat
+   * touch: the engine reports that view's pitch (hooks.viewPitch).
+   */
+  lookspring(eng, s, looking) {
+    const now = performance.now();
+    if (looking || !s.touchLookspring || s.touchLookspring === 'off') { this.lastLook = now; return; }
+    const delay = s.touchLookspring === 'release' ? 0 : Number(s.touchLookspring) * 1000;
+    if (now - (this.lastLook ?? now) < delay) return;
+    const pitch = this.hooks.viewPitch?.(this.seat);
+    if (pitch === null || pitch === undefined || Math.abs(pitch) < 0.05) return;
+    // eased: a share of what is left each frame (speed 5: most of the way in about a third of a second)
+    const k = Math.min(1, (s.touchSpringSpeed ?? 5) * 1.6 * this.dt);
+    eng.touchAddLook(0, -pitch * k);
   }
 
   /** The turn stick's y axis: -1..1 (+ down), with its own wider dead band and the turn's ramp. */
@@ -715,7 +737,11 @@ export class TouchControls {
     if (H.turnStick) H.turnStick.scale = s.touchTurnSize / 128;
     let forward = -TURBO * this.axisHit(H.forwardStick);
     let side = TURBO * this.axisHit(H.sideStick);
-    let turn = -1500 * this.axisHit(H.turnStick);
+    // (the turn stick at Look speed across 5 turns as it always did, Invert across turns it round.
+    // The pad's axis stops at full tilt: above 5 the rest is turned straight onto the view)
+    const rawTurn = -1500 * this.axisHit(H.turnStick) * (s.touchInvertX ? -1 : 1), fH = lookH(s);
+    let turn = rawTurn * Math.min(1, fH);
+    if (fH > 1 && rawTurn) this.yaw = (this.yaw || 0) + (fH - 1) * (-rawTurn / 1500) * STICK_TURN_RATE * this.dt;
     const rot = this.rotor(H.turnRotor);
     if (rot) eng.touchAddTurn(Math.round(-50000 * rot));     // rotorTurn
     const tiltMove = s.tiltMove ? 100 + s.tiltMove * 20 : 0;
@@ -786,9 +812,9 @@ export class TouchControls {
   swipe(t, s) {
     const dx = t.x - (t.lx ?? t.x), dy = t.y - (t.ly ?? t.y);
     t.lx = t.x; t.ly = t.y;
-    const k = (SWIPE_DEGREES * (s.touchLook ?? 5)) / 5 / this.w;
-    this.yaw = (this.yaw || 0) + dx * k;
-    this.pitch = (this.pitch || 0) + (s.invertMouse ? -dy : dy) * k;
+    const kh = (SWIPE_DEGREES * lookH(s)) / this.w, kv = (SWIPE_DEGREES * lookV(s)) / this.w;
+    this.yaw = (this.yaw || 0) + (s.touchInvertX ? -dx : dx) * kh;
+    this.pitch = (this.pitch || 0) + (s.touchInvertY ? -dy : dy) * kv;
   }
 
   modern(eng, s) {
@@ -852,8 +878,10 @@ export class TouchControls {
     }
     if (lk.touch) this.swipe(lk.touch, s);
     if (fireT) this.swipe(fireT, s);
+    const looking = !!(this.pitch || lk.touch || fireT);
     if (this.yaw || this.pitch) eng.touchAddLook(this.yaw || 0, this.pitch || 0);
     this.yaw = this.pitch = 0;
+    this.lookspring(eng, s, looking);
 
     // tilt, as in the other layouts
     const tiltMove = s.tiltMove ? 100 + s.tiltMove * 20 : 0;
@@ -941,7 +969,8 @@ export class TouchControls {
       const bx = (i % 3) + (3 - inRow) / 2;
       const x = this.vx(bx * 160 + 20), y = this.vy(row * 88), w = this.vx(120), h = this.vy(80);
       const pressed = owned && this.anyTouchIn(x, y, w, h);
-      g.fillStyle = !owned ? 'rgba(50,50,50,.78)' : pressed ? 'rgba(128,128,128,.78)' : empty ? 'rgba(255,0,0,.55)' : 'rgba(255,255,255,.35)';
+      // (dark tiles: the names, in Quake's light small font, read against them)
+      g.fillStyle = !owned ? 'rgba(16,16,16,.85)' : pressed ? 'rgba(110,110,110,.85)' : empty ? 'rgba(120,0,0,.8)' : 'rgba(28,24,20,.78)';
       roundRect(g, x, y, w, h, 8 * m);
       g.fill();
       let top = y + 4 * m;
@@ -950,7 +979,14 @@ export class TouchControls {
         let lh = 8 * m * 1.2, lw = (label.width / label.height) * lh;
         if (lw > w - 8 * m) { lh *= (w - 8 * m) / lw; lw = w - 8 * m; }      // (a long name: smaller)
         g.imageSmoothingEnabled = false;
-        g.globalAlpha = owned && !empty ? 1 : 0.5;
+        // a dark band under the name, then the name with a shadow: legible over any weapon picture
+        g.fillStyle = 'rgba(0,0,0,.6)';
+        g.fillRect(x + 3 * m, top - 1 * m, w - 6 * m, lh + 2 * m);
+        g.globalAlpha = owned ? 0.9 : 0.5;
+        g.filter = 'brightness(0)';
+        g.drawImage(label, x + (w - lw) / 2 + 1.2 * m, top + 1.2 * m, lw, lh);
+        g.filter = 'none';
+        g.globalAlpha = owned ? 1 : 0.55;
         g.drawImage(label, x + (w - lw) / 2, top, lw, lh);
         g.globalAlpha = 1;
         top += lh + 2 * m;
@@ -1110,8 +1146,13 @@ export class TouchControls {
     const b = this.editButtons();
     const hit = (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
     if (hit(b.done)) return this.closeEditor(true);
-    if (hit(b.reset)) { this.hooks.saveLayout(null); this.layout(true); this.hooks.sound('back'); return; }
-    for (const hud of Object.values(this.huds)) {
+    if (hit(b.reset)) {
+      this.hooks.saveLayout(null);
+      for (const t of this.editTfBoxes()) this.hooks.saveTfButton?.(t.id, { at: null });
+      if (this.editing) this.editing.tf = null;
+      this.layout(true); this.hooks.sound('back'); return;
+    }
+    for (const hud of [...this.editTfBoxes(), ...Object.values(this.huds)]) {
       if (hud.name === 'weaponSelect') continue;
       if (x >= hud.x && x < hud.x + hud.w && y >= hud.y && y < hud.y + hud.h) {
         this.editing.drag = { hud, dx: hud.x - x, dy: hud.y - y };
@@ -1119,6 +1160,18 @@ export class TouchControls {
         return;
       }
     }
+  }
+
+  /**
+   * In a Team Fortress game the editor moves the class's TF buttons too (tftouch.js layout; their
+   * places are settings.tfButtons', apart from the layout's). Kept while a drag runs.
+   */
+  editTfBoxes() {
+    if (!this.editing) return [];
+    if (this.editing.tf) return this.editing.tf;
+    const tf = this.hooks.tf?.(this);
+    if (!tf) return (this.editing.tf = []);
+    return (this.editing.tf = TfTouch.layout(this, this.hooks.settings(), tf.playerClass(this)).map((b) => ({ ...b, name: `tf-${b.id}`, tf: true })));
   }
 
   editMove(t) {
@@ -1134,8 +1187,13 @@ export class TouchControls {
 
   editUp() {
     if (!this.editing?.drag) return;
+    const hud = this.editing.drag.hud;
     this.editing.drag = null;
     this.hooks.sound('adjust');
+    if (hud.tf) {             // (a TF button: its own place in settings.tfButtons)
+      this.hooks.saveTfButton?.(hud.id, { at: [((hud.x + hud.w / 2) * VW) / this.w, ((hud.y + hud.h / 2) * VH) / this.h] });
+      return;
+    }
     const spots = {};
     for (const hud of Object.values(this.huds)) {
       spots[hud.name] = [((hud.x + hud.w / 2) * VW) / this.w, ((hud.y + hud.h / 2) * VH) / this.h];
@@ -1190,6 +1248,8 @@ export class TouchControls {
     this.drawButton(H.next, 'next');
     this.drawButton(H.menu, 'menu');
     this.drawButton(H.map, 'scores');
+    const tf = this.hooks.tf?.(this);
+    for (const t of this.editTfBoxes()) tf?.drawButton(this, t);
     const b = this.editButtons();
     for (const [k, r] of Object.entries(b)) {
       roundRect(g, r.x, r.y, r.w, r.h, 6); g.fillStyle = 'rgba(0,0,0,.5)'; g.fill();
@@ -1204,6 +1264,10 @@ export class TouchControls {
 }
 
 function inside(px, py, x, y, w, h) { return px >= x && px < x + w && py >= y && py < y + h; }
+
+// Look speeds as factors (5: 1x): Horizontal and Vertical look speed (settings.js)
+const lookH = (s) => (s.touchLookH ?? s.touchLook ?? 5) / 5;
+const lookV = (s) => (s.touchLookV ?? s.touchLook ?? 5) / 5;
 
 function roundRect(g, x, y, w, h, r) {
   g.beginPath();

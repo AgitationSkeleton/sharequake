@@ -79,6 +79,11 @@
   }
  },
  "qw": {
+  "aerowalk": {
+   "sha1": "db8e49c4cea7ccf1a5898a344531411b06c47df1",
+   "size": 142932,
+   "url": "content/nav/qw/aerowalk.qnav"
+  },
   "campgrounds": {
    "sha1": "21216e56a4ea87ec92e89462cba50f4d65119e52",
    "size": 382828,

@@ -153,7 +153,9 @@ jobs:
           java-version: 21
       - run: npm ci
         working-directory: mobile
-      # (web.mjs also draws the launcher icons: tools/gen_icons.py --android)
+      # (web.mjs also draws the launcher icons, LibreQuake's face: tools/gen_icons.py --android, which
+      # needs Pillow; without it the app shipped the neutral icons)
+      - run: python3 -m pip install --user pillow
       - run: npm run sync
         working-directory: mobile
       - name: The release key

@@ -195,6 +195,13 @@ export class TfTouch {
   }
 
   /** The buttons for a class: [id, label, command] (a + command is held). */
+  /** Every button any class has, for Options: [id, label]. */
+  static allButtons() {
+    return [['reload', 'Reload'], ['gren1', 'Gren 1'], ['gren2', 'Gren 2'], ['saveme', 'Medic!'], ['class', 'Class'],
+      ['special', 'Special (zoom, medikit...)'], ['disguise', 'Disguise'], ['feign', 'Feign'], ['build', 'Build'],
+      ['det5', 'Detpack'], ['detpipe', 'Det pipes'], ['discard', 'Discard']];
+  }
+
   static buttonsFor(cls) {
     const out = [['reload', 'Reload', 'reload'], ['gren1', 'Gren 1', '+gren1'], ['gren2', 'Gren 2', '+gren2'],
       ['saveme', 'Medic!', 'saveme'], ['class', 'Class', 'changeclass']];
@@ -210,19 +217,35 @@ export class TfTouch {
     return [...out, ...own, ['discard', 'Discard', 'discard']];
   }
 
+  /**
+   * Where a class's buttons go: [{ id, label, cmd, x, y, w, h }] in the controls' pixels, those shown
+   * only (Options > Touch Controls > Team Fortress buttons: each shown or hidden, its size, and its
+   * place from the layout editor, settings.tfButtons). Unmoved: two rows along the top, between
+   * Menu / Scores on the left and Jump / Fire on the right.
+   */
+  static layout(tc, s, cls) {
+    const own = s.tfButtons || {};
+    const list = TfTouch.buttonsFor(cls).filter(([id]) => own[id]?.on !== false);
+    const m = tc.vm(), perRow = 5;
+    return list.map(([id, label, cmd], i) => {
+      const size = 34 * m * (own[id]?.size || 1);
+      const row = (i / perRow) | 0, col = i % perRow;
+      const [vx, vy] = Array.isArray(own[id]?.at) ? own[id].at : [122 + col * 40, 22 + row * 40];
+      // (always whole on the screen: a Large one on the top row, one moved to an edge)
+      const x = Math.min(Math.max(0, tc.vx(vx) - size / 2), tc.w - size), y = Math.min(Math.max(0, tc.vy(vy) - size / 2), tc.h - size);
+      return { id, label, cmd, x, y, w: size, h: size };
+    });
+  }
+
   runButtons(tc, s) {
-    const list = TfTouch.buttonsFor(this.playerClass(tc));
-    const ids = new Set(list.map((b) => b[0]));
+    const list = TfTouch.layout(tc, s, this.playerClass(tc));
+    const ids = new Set(list.map((b) => b.id));
     for (const [id, b] of this.buttons) if (!ids.has(id)) { if (b.held) this.cmd(tc, `-${b.cmd.slice(1)}`); this.buttons.delete(id); }
-    // two rows along the top, between Menu / Scores on the left and Jump / Fire on the right
-    const m = tc.vm(), size = 34 * m, perRow = 5;
     const boxes = [];
-    list.forEach(([id, label, cmd], i) => {
+    list.forEach(({ id, label, cmd, x, y, w, h }) => {
       const b = this.buttons.get(id) || { name: `tf-${id}`, id, touch: null, held: false };
       this.buttons.set(id, b);
-      Object.assign(b, { label, cmd });
-      const row = (i / perRow) | 0, col = i % perRow;
-      b.x = tc.vx(122 + col * 40) - size / 2; b.y = tc.vy(22 + row * 40) - size / 2; b.w = size; b.h = size;
+      Object.assign(b, { label, cmd, x, y, w, h });
       boxes.push(b);
       const t = tc.holdButton(b);
       if (cmd.startsWith('+')) {
@@ -339,6 +362,22 @@ export class TfTouch {
     return b;
   }
 
+  /** A character of Quake's small font (gfx conchars, through the touch controls), h pixels tall. */
+  glyph(tc, ch, h) {
+    const src = tc.hooks.smallText?.(ch);
+    if (!src) return null;
+    const c = document.createElement('canvas');
+    const k = Math.max(1, Math.floor(h / src.height));
+    c.width = src.width * k; c.height = src.height * k;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(src, 0, 0, c.width, c.height);
+    c.className = 'tf-glyph';
+    c.style.width = `${(h * src.width) / src.height}px`; c.style.height = `${h}px`;
+    c.style.imageRendering = 'pixelated';
+    return c;
+  }
+
   swatch(colour, h) {
     const c = document.createElement('div');
     c.className = 'tf-swatch';
@@ -377,8 +416,10 @@ export class TfTouch {
     opts.forEach((o, i) => {
       const word = o.label.split(/\s+/)[0].toLowerCase();
       const cls = CLASSES.find((c) => c[0] === WORD_CLASS[word]);
+      // (Random: a question mark in Quake's own font, not a colour swatch)
       const pic = cls ? skinIcon(this.app, cls[2], { h: Math.round(this.unit * 0.9), top, bottom, frame: 0.7 })
-        : this.swatch(-1, this.unit * 0.9);
+        : /random/i.test(o.label) ? this.glyph(tc, '?', this.unit * 0.9) || this.swatch(-1, this.unit * 0.9)
+          : this.swatch(-1, this.unit * 0.9);
       this.tile(rows[i < half ? 0 : 1], cls ? cls[1] : /random/i.test(o.label) ? 'Random' : o.label, pic,
         () => this.answer(tc, impulse(o.n)), { n: o.n, cls: cls ? cls[0] : word });
     });

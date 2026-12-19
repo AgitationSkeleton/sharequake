@@ -150,6 +150,9 @@ def main():
         check('class pictures: the nine TF class skins', all(s in skins for s in ('tf_scout', 'tf_snipe', 'tf_sold', 'tf_demo', 'tf_medic', 'tf_hwguy', 'tf_pyro', 'tf_spy', 'tf_eng')), skins)
         r, bl = tint('.tf-pick canvas.skinpic')
         check('class pictures in the red team\'s colours', r > 3 * bl and r > 500, f'red {r}, blue {bl}')
+        rnd = page.evaluate('''(() => { const t = [...document.querySelectorAll(".tf-pick .tf-tile")].find((x) => /random/i.test(x.textContent));
+          return t ? { glyph: !!t.querySelector('canvas.tf-glyph'), swatch: !!t.querySelector('.tf-swatch') } : null; })()''')
+        check('Random class: a question mark in Quake\'s font, not a colour swatch', rnd and rnd['glyph'] and not rnd['swatch'], rnd)
         page.evaluate('window.__cmds.length = 0')
         tap_el('.tf-pick .tf-tile[data-cls="spy"]')
         check('Spy sends its impulse (8)', 'impulse 8' in cmds(), cmds())
@@ -160,6 +163,25 @@ def main():
         bs = wait(lambda: 'disguise' in buttons() and buttons(), 10, page) or buttons()
         check('TF buttons for a spy: Reload, Gren 1, Gren 2, Medic!, Class, Disguise, Feign', all(x in bs for x in ('reload', 'gren1', 'gren2', 'saveme', 'class', 'disguise', 'feign')), bs)
         snap('spy')
+
+        # ---- the buttons, each hidden or sized in Options, and moved in the layout editor ----
+        box = lambda bid: page.evaluate('(id) => { const b = __shell.tfTouch.buttons.get(id); return b ? [b.x, b.y, b.w, b.h] : null; }', bid)
+        g0 = box('gren1')
+        page.evaluate("import('/src/shell/settings.js').then((m) => m.update({ tfButtons: { feign: { on: false }, gren1: { on: true, size: 1.35 } } }))")
+        page.wait_for_timeout(600)
+        g1 = box('gren1')
+        check('Team Fortress buttons: Feign hidden, Gren 1 Large', 'feign' not in buttons() and g0 and g1 and g1[2] > g0[2] * 1.25, (buttons(), g0, g1))
+        moved = page.evaluate('''() => { const tc = __shell.touch, b = __shell.tfTouch.buttons.get('gren1');
+          tc.edit(() => {});
+          const x = b.x + b.w / 2, y = b.y + b.h / 2;
+          tc.editDown(x, y); tc.editMove({ x: x + tc.w * 0.2, y: y + tc.h * 0.3 }); tc.editUp(); tc.closeEditor();
+          return (window.__shell.app || window.__shell).S ? null : null; }''')
+        page.wait_for_timeout(600)
+        at = page.evaluate("import('/src/shell/settings.js').then((m) => m.settings.tfButtons.gren1 && m.settings.tfButtons.gren1.at)")
+        g2 = box('gren1')
+        check('Team Fortress buttons: dragged in the layout editor, Gren 1 stays where it was put', at and g2 and g2[0] > g1[0] + 20 and g2[1] > g1[1] + 20, (at, g1, g2))
+        page.evaluate("import('/src/shell/settings.js').then((m) => m.update({ tfButtons: {} }))")
+        page.wait_for_timeout(600)
 
         # ---- the buttons ----
         page.evaluate('window.__cmds.length = 0')

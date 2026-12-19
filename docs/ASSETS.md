@@ -25,7 +25,8 @@ Notes:
 fetch URL, SHA-1 and readme terms are in `sources.json`.
 
 - **qw\ (DM):** campgrounds, dcdm3, dcdm5, dm4ish, dm7, e1m2ish, p_se_3, q1dm17, q1edge,
-  q3dm6ish, wiseau, ztndm3, ztndm4, ztndm5, ztndm6
+  q3dm6ish, wiseau, ztndm3, ztndm4, ztndm5, ztndm6; aerowalk (fetched at runtime from
+  maps.quakeworld.nu, as the others above)
 - **fortress\ (TF):** 2fort5r, 4f4, bam4, border1 (+ `sound/items/yh.wav`), canalzon, hunted,
   well6, xpress2, xpress3
 

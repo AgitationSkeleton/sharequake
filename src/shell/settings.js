@@ -131,7 +131,14 @@ export const DEFAULTS = Object.freeze({
   touchOpacity: 10,          // the controls' opacity in tenths (1..10)
   tiltMove: 0,               // 0 off, 1..10 -> iOS 120..300
   tiltTurn: 0,               // 0 off, 1..10 -> iOS 1700..3500
-  touchLook: 5,              // touch look speed (swipes, Fire dragged, the turn stick looking up and down), 1..10
+  touchLook: 5,              // (the old single touch look speed: the two below start from it)
+  touchLookH: 5,             // touch look speed across (swipes, Fire dragged, the turn stick), 1..10
+  touchLookV: 5,             // touch look speed up and down, 1..10
+  touchInvertX: false,       // touch look turned round across
+  touchInvertY: false,       // touch look turned round up and down (was Invert mouse Y's)
+  touchLookspring: 'off',    // touch: the view back to level: off, 'release' (on letting go), '1', '2' (seconds after)
+  touchSpringSpeed: 5,       // how fast the lookspring levels the view, 1..10
+  tfButtons: {},             // Team Fortress touch buttons: { id: { on, size, at: [x, y] } } (src/input/tftouch.js)
   centerSticks: true,
   rampTurn: true,
   drawControls: true,
@@ -141,6 +148,7 @@ export const DEFAULTS = Object.freeze({
   fov: 90,                   // 70..130, widescreen-corrected like Quakespasm
   brightness: 5,             // 0..10 -> gamma 1.0..0.5
   smoothTextures: false,     // classic pixels (nearest) or smooth (linear) texture filtering
+  videoQuality: 'auto',      // auto = light on a software renderer (src/engine/gpu.js), high, low
   showFps: false,
   crosshair: false,          // off by default; when on, its look (config.js):
   crosshairStyle: 20,        // CROSSHAIR_STYLES
@@ -222,13 +230,21 @@ export function validate(raw) {
     tiltMove: int(r.tiltMove, 0, 10, 0),
     tiltTurn: int(r.tiltTurn, 0, 10, 0),
     touchLook: int(r.touchLook, 1, 10, d.touchLook),
+    touchLookH: int(r.touchLookH, 1, 10, int(r.touchLook, 1, 10, d.touchLookH)),
+    touchLookV: int(r.touchLookV, 1, 10, int(r.touchLook, 1, 10, d.touchLookV)),
+    touchInvertX: bool(r.touchInvertX, false),
+    touchInvertY: bool(r.touchInvertY, bool(r.invertMouse, false)),
+    touchLookspring: ['off', 'release', '1', '2'].includes(r.touchLookspring) ? r.touchLookspring : d.touchLookspring,
+    touchSpringSpeed: int(r.touchSpringSpeed, 1, 10, d.touchSpringSpeed),
     centerSticks: bool(r.centerSticks, d.centerSticks),
     rampTurn: bool(r.rampTurn, d.rampTurn),
     drawControls: bool(r.drawControls, d.drawControls),
     touchLayout: cleanLayout(r.touchLayout),
+    tfButtons: cleanTfButtons(r.tfButtons),
     fov: int(r.fov, 70, 130, d.fov),
     brightness: int(r.brightness, 0, 10, d.brightness),
     smoothTextures: bool(r.smoothTextures, d.smoothTextures),
+    videoQuality: oneOf(r.videoQuality, ['auto', 'high', 'low'], d.videoQuality),
     showFps: bool(r.showFps, d.showFps),
     crosshair: old ? d.crosshair : bool(r.crosshair, d.crosshair),
     crosshairStyle: oneOf(r.crosshairStyle, CROSSHAIR_STYLES.map(([id]) => id), d.crosshairStyle),
@@ -260,6 +276,22 @@ export function validate(raw) {
 
 const LAYOUT_SPOTS = ['forwardStick', 'sideStick', 'turnStick', 'turnRotor', 'fire', 'jump', 'menu', 'map', 'weaponSelect',
   'moveStick', 'next'];
+/** settings.tfButtons, checked: known ids only; on a boolean, size 0.5..2, at a point on the 480x320 controls. */
+function cleanTfButtons(t) {
+  const out = {};
+  if (!t || typeof t !== 'object') return out;
+  for (const id of ['reload', 'gren1', 'gren2', 'saveme', 'class', 'special', 'disguise', 'feign', 'build', 'det5', 'detpipe', 'discard']) {
+    const v = t[id];
+    if (!v || typeof v !== 'object') continue;
+    const o = {};
+    if (typeof v.on === 'boolean') o.on = v.on;
+    if (Number.isFinite(+v.size)) o.size = Math.min(2, Math.max(0.5, +v.size));
+    if (Array.isArray(v.at) && v.at.length === 2 && v.at.every((n) => Number.isFinite(+n))) o.at = [Math.min(480, Math.max(0, +v.at[0])), Math.min(320, Math.max(0, +v.at[1]))];
+    if (Object.keys(o).length) out[id] = o;
+  }
+  return out;
+}
+
 function cleanLayout(l) {
   if (!l || typeof l !== 'object' || ![0, 1, 2, 3].includes(l.scheme) || typeof l.spots !== 'object') return null;
   const spots = {};

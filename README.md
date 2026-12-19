@@ -47,7 +47,7 @@ It is the Quake sibling of [ShareDoom](https://github.com/AgitationSkeleton/shar
 
 - **Deathmatch:** LibreQuake's lqdm maps; Dario Casali's dcdm3 and dcdm5; Aardappel's DM4-ish,
   E1M2-ish and Q3DM6-ish; id's Acrophobia (dm7) and The Edge; The Longest Yard; ztn's Blood Run,
-  The Steeler, Painkiller and The Vomitorium; Campgrounds; Wiseau.
+  The Steeler, Painkiller and The Vomitorium; Preacher's Aerowalk; Campgrounds; Wiseau.
 - **Team Fortress:** 2fort5r, 4f4, BaM, Cross the Border, The Canal Zone, The Hunted
   President, The Well, and Xpress 2 and 3.
 
@@ -87,7 +87,8 @@ co-op, team games and games with cheats don't count.
 
 - **Online rooms:** host a game and share its 6-character code. Rooms can be public,
   password-protected or invite-only, with up to 16 players and bots. The room has chat and the
-  game's rules; players can join a game already running. Find game lists the public rooms.
+  game's rules; players can join a game already running, and the host can start when everyone is ready or
+  whenever they choose. Find game lists the public rooms.
   Games run on the host's browser; the room server only connects players.
 - **Modes:** deathmatch, team deathmatch, Team Fortress and co-op.
 - **Splitscreen:** 2 to 4 players on one screen, versus (deathmatch or Team Fortress, with bots)
@@ -129,6 +130,8 @@ co-op, team games and games with cheats don't count.
   itself with `--ozone-platform=x11`); `SHAREQUAKE_WAYLAND=1` keeps native Wayland. If the mouse still
   escapes the window, run it in gamescope: `gamescope -f --force-grab-cursor -- ./ShareQuake-*.AppImage`.
 - **Android:** the APK from the releases page.
+- **Windows XP, Vista, 7 and 8:** the Windows XP edition from the releases page, which runs
+  ShareQuake in [Supermium](https://github.com/win32ss/supermium) (a separate download; its README explains).
 
 <p>
   <img src="docs/media/play-phone.png" width="49%" alt="Touch controls on a phone">
@@ -149,7 +152,8 @@ Touch controls).
   the left thumb lands, swipe to look on the right, fire that looks while dragged, jump and
   next-weapon buttons. Every scheme looks up and down (the turn stick's up and down, a swipe, Fire
   dragged). In Team Fortress, touch has the team and class pickers, the Spy's disguises, the
-  Engineer's build menu and a button for each class's actions.
+  Engineer's build menu and a button for each class's actions, each of which can be hidden,
+  resized and moved.
 - **Gamepad:** sticks move and look, RT fires, A or LT jumps, B swims down, LB/X and RB/Y change
   weapon, Back shows scores, Start opens the menu. The Android app takes Bluetooth and USB pads,
   and a keyboard and mouse plugged in.

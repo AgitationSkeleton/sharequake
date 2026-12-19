@@ -234,12 +234,13 @@ export function lobbyScreen(L) {
     const why = !room.inGame && s.isHost ? L.startProblem(room) : '';
     if (!room.inGame && s.isHost) items.push({ type: 'action', label: 'Start', disabled: !!why, run: () => L.start() });
     const me = room.members.find((m) => m.id === s.you);
-    if (!s.isHost) items.push({ type: 'toggle', label: 'Ready', get: () => !!me?.ready, set: (v) => L.ready(v) });
+    // (no Ready where the host starts whenever they like)
+    if (!s.isHost && room.settings?.readyUp !== false) items.push({ type: 'toggle', label: 'Ready', get: () => !!me?.ready, set: (v) => L.ready(v) });
     items.push({ type: 'action', label: 'Options', run: () => L.options() });
     items.push({ type: 'action', label: 'Leave', run: () => L.leave(true) });
     const lines = [];
     if (why) lines.push([why, 'gray']);
-    if (!room.inGame && !s.isHost) lines.push([me?.ready ? 'Waiting for the host to start.' : 'Say you are ready, then the host starts.', 'gray']);
+    if (!room.inGame && !s.isHost) lines.push([room.settings?.readyUp === false ? 'The host starts the game.' : me?.ready ? 'Waiting for the host to start.' : 'Say you are ready, then the host starts.', 'gray']);
     if (room.inGame && !playing) lines.push(['A game is under way: you can drop in.', 'gray']);
     if (L.status()) lines.push([L.status(), 'red']);
     for (const [text, color] of lines) items.push({ type: 'para', text, color, center: true });

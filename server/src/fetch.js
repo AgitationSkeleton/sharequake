@@ -9,7 +9,20 @@
 // The page checks every file against its pinned sha1 (curated) or the sha256 Quaddicted files it
 // under (by-sha256/<2>/<64>/<name>), so this passes bytes through and judges nothing.
 
-import { cors, json, allowedOrigin } from './http.js';
+import { cors, json, allowedOrigin, clientIp } from './http.js';
+
+// (requests a minute from one address: a game asks for a few ranges a level; the Origin check alone
+// stops browsers on other sites, not a script that sends the header. Best effort: per isolate)
+const PER_MINUTE = 120;
+const buckets = new Map();
+function limited(ip) {
+  const now = Date.now(), b = buckets.get(ip) || { t: now, n: 0 };
+  if (now - b.t > 60000) { b.t = now; b.n = 0; }
+  b.n++;
+  buckets.set(ip, b);
+  if (buckets.size > 5000) for (const [k, v] of buckets) if (now - v.t > 60000) buckets.delete(k);
+  return b.n > PER_MINUTE;
+}
 
 const ALLOWED = new Set([
   'https://www.quaddicted.com/files/by-sha256/54/549668ad72f070d8616913320623ec1d7fc5d7fb7fcf91fce88ea694ad22545b/prodigy_se.zip',
@@ -29,6 +42,7 @@ export async function handleFetch(request, env, url) {
   if (request.method !== 'GET') return json(env, request, { error: 'method' }, 405);
   // (only the game's own pages: not an open proxy for anyone's site)
   if (!allowedOrigin(env, request.headers.get('Origin'))) return json(env, request, { error: 'origin' }, 403);
+  if (limited(clientIp(request))) return json(env, request, { error: 'rate' }, 429);
   const target = url.searchParams.get('url') || '';
   if (!allowed(target)) return json(env, request, { error: 'not a pass-through source' }, 403);
   const range = request.headers.get('Range');

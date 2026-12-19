@@ -157,7 +157,7 @@ def main():
             check('the lobby\'s boxes, in ShareDoom\'s order', order == ['players', 'buttons', 'chat', 'map', 'room', 'settings'], ', '.join(order))
             check('the host\'s buttons: Start, Options, Leave', panel(A, 'buttons')['labels'] == ['Start', 'Options', 'Leave'], panel(A, 'buttons')['labels'])
             check('the room box: Copy link', panel(A, 'room')['labels'] == ['Copy link'], panel(A, 'room')['labels'])
-            want = ['Mode', 'Game', 'Episode', 'Map', 'Bots', 'Bot skill', 'Frag limit', 'Time limit', 'Weapons stay', 'Quad drop', 'Allow exit', 'Autohop allowed', 'Privacy']
+            want = ['Mode', 'Game', 'Episode', 'Map', 'Bots', 'Bot skill', 'Frag limit', 'Time limit', 'Weapons stay', 'Quad drop', 'Allow exit', 'Start', 'Autohop allowed', 'Privacy']
             check('the game box: the room\'s settings in order, then its privacy', panel(A, 'settings')['labels'] == want, panel(A, 'settings')['labels'])
             check('the host edits them', not panel(A, 'settings')['readonly'], panel(A, 'settings')['readonly'])
             check('the player list: the host, crowned, Host and You', panel(A, 'players')['tags'][:1] == [['Alpha', ['host', 'you']]]

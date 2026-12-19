@@ -148,8 +148,8 @@ def main():
         choose('Video')
         page.wait_for_timeout(400)
         ls = labels()
-        check('Video: CRT filter after Show FPS, no details while Off',
-              'CRT filter' in ls and ls.index('CRT filter') == ls.index('Show FPS') + 1 and 'Scanlines' not in ls, ', '.join(ls))
+        check('Video: CRT filter after Show FPS and Quality, no details while Off',
+              'CRT filter' in ls and ls.index('CRT filter') == ls.index('Quality') + 1 == ls.index('Show FPS') + 2 and 'Scanlines' not in ls, ', '.join(ls))
         choose('CRT filter')                      # the dropdown: Off, Scanlines, CRT, CRT + glow
         page.wait_for_timeout(300)
         press('ArrowDown')

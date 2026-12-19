@@ -19,6 +19,21 @@ function compile() {
   return compiled;
 }
 
+// Listeners the engine's runtime puts on document, window and the like (Emscripten's Browser.init,
+// OpenAL's audio resume, FTE's navigator.xr devicechange: anonymous, so Module.stop cannot take them off) are noted here, by the script that
+// adds them, and taken off when the engine stops. Each one closes over the whole instance, its
+// memory included: left behind, a 32-bit browser (Supermium on Windows XP) had no room for the next.
+let listening = null;
+function noteListeners() {
+  if (noteListeners.done) return;
+  noteListeners.done = true;
+  const add = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, fn, opts) {
+    if (listening && (this === document || !(this instanceof Node)) && /sharequake\.js/.test(new Error().stack || '')) listening.push([this, type, fn, opts]);
+    return add.call(this, type, fn, opts);
+  };
+}
+
 /** Start compiling early (page load), so the first game starts at once. */
 export const preloadEngine = () => compile();
 
@@ -49,6 +64,8 @@ export class Engine {
 
     const eng = new Engine();
     eng.canvas = canvas;
+    noteListeners();
+    listening = eng.listeners = [];
     eng.log = [];
     eng.running = true;
     const log = (t) => {
@@ -66,9 +83,17 @@ export class Engine {
       relay: !!o.relay,
       background: !!o.relay,       // (online: the game goes on in a hidden page, ftejslib.js FTEC.next)
       needMap: o.needMap,
+      sqMaxWidth: o.maxWidth || 0,      // (light video: src/engine/gpu.js)
+      mayregisterscemes: false,         // (no "open web+qw links" offer: rooms join by their own links)
       close: () => { eng.stop(); o.onQuit?.(); },          // (FTE's quit: instead of closing the window)
       instantiateWasm(imports, receive) {
-        WebAssembly.instantiate(module, imports).then((inst) => receive(inst, module));
+        // (a 32-bit browser, Supermium on Windows XP, may not find room for this instance's memory
+        // until the last game's instance is collected: a few tries, a moment apart)
+        const go = (tries) => WebAssembly.instantiate(module, imports).then((inst) => receive(inst, module), (e) => {
+          if (!(e instanceof RangeError) || tries <= 0) throw e;
+          return new Promise((ok) => setTimeout(ok, 700)).then(() => go(tries - 1));
+        });
+        go(8);
         return {};
       },
     });
@@ -120,6 +145,9 @@ export class Engine {
     if (!this.running) return;
     this.running = false;
     try { this.mod?.stop(); } catch (e) { /* already gone */ }
+    for (const [target, type, fn, opts] of this.listeners || []) target.removeEventListener(type, fn, opts);
+    if (listening === this.listeners) listening = null;
+    this.listeners = [];
     this.canvas.remove();
   }
 }

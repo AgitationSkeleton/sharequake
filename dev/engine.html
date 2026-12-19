@@ -73,17 +73,17 @@ if (q.get('skins') === 'tron') {
   }
 }
 
-window.Module = {
+// (the engine is a module now, dist/engine/sharequake.js: window.Module is its instance once it runs)
+const { default: createShareQuake } = await import('../dist/engine/sharequake.js');
+window.Module = await createShareQuake({
   canvas: document.getElementById('canvas'),
   files,
   arguments: args,
   print: (t) => console.log(t),
   printErr: (t) => console.warn(t),
   setStatus: (t) => { document.getElementById('status').textContent = t; },
-};
-const s = document.createElement('script');
-s.src = '../dist/engine/ftewebgl.js';
-document.body.appendChild(s);
+  locateFile: (f) => f.endsWith('.wasm') ? new URL('../dist/engine/sharequake.wasm', location.href).href : f,
+});
 </script>
 </body>
 </html>

@@ -5,7 +5,7 @@
 //      hello {name, token, password}   first, always
 //      chat {text}  ping {t}  leave {}  rejoin {}   (rejoin: into the game under way again)
 //      ready {ready}   profile {name, top, bottom, skin}   (Options changed in the room: the player list follows)
-//      settings {name, mode, game, ep, map, bots, botSkill, fraglimit, timelimit, autohop, weaponsStay, quadDrop, allowExit, coop, coopEp, skill, modTitle}   (the host)
+//      settings {name, mode, game, ep, map, bots, botSkill, fraglimit, timelimit, autohop, weaponsStay, quadDrop, allowExit, readyUp, coop, coopEp, skill, modTitle}   (the host)
 //               coop: shareware | librequake | prodigy | mod:<curated id> | qd:<Quaddicted sha256>
 //      access {access, password}  kick {member}  start {}  ended {}                     (the host)
 //    From the room:
@@ -41,6 +41,8 @@ const REPORT_MS = 15000;
 const MAX_FRAME = 4096;          // a Quake packet is under 1450 bytes; offers fit too
 const FRAMES_PER_S = 600;        // per broker socket and client (a client sends up to 150 a second: cl_netfps;
                                  // the host's one socket answers every client's, so its limit is this per client)
+const JSON_PER_S = 30;            // a member's lobby messages a second (chat, settings, pings...)
+const CHAT_BUDGET = 5, CHAT_WINDOW_MS = 5000;   // chat lines a member may send in that time
 const MODES = new Set(['dm', 'team', 'tf', 'coop']);
 const MOD_REF = /^(mod:[a-z0-9_]{1,24}|qd:[0-9a-f]{64})$/;
 const ACCESS_NAMES = { public: 'public', password: 'with a password', invite: 'invite only' };
@@ -129,7 +131,8 @@ export class Room extends DurableObject {
       access: ['public', 'password', 'invite'].includes(opts.access) ? opts.access : 'public',
       passwordHash: opts.access === 'password' && opts.password ? await sha256Hex(code + ':' + String(opts.password).slice(0, 64)) : null,
       hostId: null,
-      settings: { mode: 'dm', game: 'shareware', ep: 'e1', map: 'e1m2', bots: 3, botSkill: 0.5, fraglimit: 25, timelimit: 10, autohop: false, weaponsStay: true, quadDrop: false, allowExit: true, coop: 'shareware', coopEp: 'e1', skill: 1 },
+      // (readyUp: the start waits for everyone to be ready, or is the host's call; chosen with the room)
+      settings: { mode: 'dm', game: 'shareware', ep: 'e1', map: 'e1m2', bots: 3, botSkill: 0.5, fraglimit: 25, timelimit: 10, autohop: false, weaponsStay: true, quadDrop: false, allowExit: true, readyUp: opts.readyUp !== false, coop: 'shareware', coopEp: 'e1', skill: 1 },
       inGame: false,
       key: null,
       created: Date.now(),
@@ -180,7 +183,13 @@ export class Room extends DurableObject {
   member(ws, request) {
     const m = { id: this.nextId++, name: null, ws, token: null, joined: Date.now() };
     const helloTimer = setTimeout(() => { if (!m.name) ws.close(4008, 'no hello'); }, HELLO_MS);
+    // (a member's JSON messages: at most 8 KB each and JSON_PER_S a second; past that the socket closes,
+    // as ShareDoom's rooms do. Its chat has a budget of its own: CHAT_BUDGET lines in CHAT_WINDOW_MS)
+    const jsonLimit = this.limiter(() => JSON_PER_S / FRAMES_PER_S);
     ws.addEventListener('message', async (e) => {
+      if (typeof e.data !== 'string') return;
+      if (e.data.length > 8192) return;
+      if (!jsonLimit()) { try { ws.close(4007, 'rate'); } catch { /* gone */ } return; }
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }
       if (!msg || typeof msg !== 'object') return;
@@ -245,6 +254,10 @@ export class Room extends DurableObject {
     switch (msg.type) {
       case 'ping': return this.send(m, { type: 'pong', t: msg.t });
       case 'chat': {
+        const now = Date.now();
+        m.chat = (m.chat || []).filter((t) => now - t < CHAT_WINDOW_MS);
+        if (m.chat.length >= CHAT_BUDGET) return;
+        m.chat.push(now);
         const text = cleanName(msg.text, 160);
         if (text) this.broadcast({ type: 'chat', from: m.id, name: m.name, text });
         return;
@@ -279,6 +292,7 @@ export class Room extends DurableObject {
         if (typeof msg.weaponsStay === 'boolean') s.weaponsStay = msg.weaponsStay;
         if (typeof msg.quadDrop === 'boolean') s.quadDrop = msg.quadDrop;
         if (typeof msg.allowExit === 'boolean') s.allowExit = msg.allowExit;
+        if (typeof msg.readyUp === 'boolean') s.readyUp = msg.readyUp;
         // (a mod from the Mods tab: a curated one's id, or a Quaddicted release by its sha256; every
         // member's page fetches it from its source itself, never from another member)
         if (['shareware', 'librequake', 'prodigy'].includes(msg.coop) || MOD_REF.test(String(msg.coop))) s.coop = msg.coop;

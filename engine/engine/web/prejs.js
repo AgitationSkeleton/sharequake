@@ -188,9 +188,25 @@ Module['stop'] = function() {
 		document.removeEventListener(e, FTEC.handleevent, true);
 		window.removeEventListener(e, FTEC.handleevent, true);
 	});
-	try { if (typeof AL !== 'undefined' && AL.contexts) for (var c in AL.contexts) { var x = AL.contexts[c]; if (x && x.audioCtx && x.audioCtx.state !== 'closed') x.audioCtx.close(); } } catch (e) {}
+	// (OpenAL's contexts: a Map in today's Emscripten, an object before; each has a timer that feeds it)
+	try {
+		if (typeof AL !== 'undefined' && AL.contexts) {
+			var ctxs = typeof AL.contexts.values === 'function' ? Array.from(AL.contexts.values()) : Object.keys(AL.contexts).map(function(k) { return AL.contexts[k]; });
+			ctxs.forEach(function(x) {
+				if (!x) return;
+				if (x.interval) { clearInterval(x.interval); x.interval = 0; }
+				if (x.audioCtx && x.audioCtx.state !== 'closed') x.audioCtx.close();
+			});
+			AL.paused = true;	// (and nothing starts them again)
+		}
+	} catch (e) {}
 	try { if (FTEC.decodectx) FTEC.decodectx.close(); } catch (e) {}
 	try { if (FTEC.wakelock) FTEC.wakelock.release(); } catch (e) {}
 	try { if (FTEC.bgworker) { FTEC.bgworker.terminate(); FTEC.bgworker = null; } } catch (e) {}
 	try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
+	// (and nothing on the page keeps this instance, its memory above all, reachable: on a 32-bit browser
+	// the next instance's memory may not fit beside it)
+	if (FTEC.bgvis) { document.removeEventListener('visibilitychange', FTEC.bgvis); FTEC.bgvis = null; }
+	window.onresize = null;
+	window.onhashchange = null;
 };

@@ -14,6 +14,19 @@ export function isAndroidApp() {
   return !!(C?.isNativePlatform?.() && C.getPlatform?.() === 'android');
 }
 
+/** The Windows XP edition (tools/xp/launcher.c serves the site on 127.0.0.1 and opens it with ?xp=1):
+ *  a local page that is no development page, so it takes the deployed room server and pass-through.
+ *  (Remembered for the window: the address loses its query as the shell moves about.) */
+export function xpEdition() {
+  try {
+    if (new URLSearchParams(location.search).has('xp')) sessionStorage.setItem('sharequake:xp', '1');
+    return sessionStorage.getItem('sharequake:xp') === '1';
+  } catch { return false; }
+}
+
+/** A page from this machine's dev server (tools/devserver.py, wrangler dev): not the XP edition. */
+export const devPage = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !xpEdition();
+
 /** An app that carries its own files (no service worker, no install offer). */
 export const native = () => location.protocol === 'app:' || !!desktopApp() || isAndroidApp();
 

@@ -35,4 +35,4 @@ for (const py of [process.env.PYTHON, 'python3', 'python', 'py'].filter(Boolean)
   const r = spawnSync(py, [gen, '--android', res], { stdio: 'inherit' });
   if (r.status === 0) { drawn = true; break; }
 }
-if (!drawn) console.warn('no Python 3 found (set PYTHON): the app keeps its neutral launcher icons');
+if (!drawn) console.warn('the launcher icons could not be drawn (Python 3 with Pillow, set PYTHON): the app keeps its neutral launcher icons');

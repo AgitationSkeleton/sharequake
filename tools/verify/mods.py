@@ -313,7 +313,10 @@ def main():
             n1, n2 = len(log), len(log2)
             page.evaluate('window.__shell.session.start()')
             ok1 = wait(page, lambda: ingame(n1) and 'dm4jam/maps/start.bsp' in files(), 300)
-            ok2 = wait(p2, lambda: state_(p2) == 'game' and any(w in l for l in log2[n2:] for w in INGAME), 300)
+            # (in the game: its console says so, or its player has health; DM4 Jam's co-op prints no
+            # "entered the game" for a member)
+            ok2 = wait(p2, lambda: state_(p2) == 'game' and (any(w in l for l in log2[n2:] for w in INGAME)
+                                                            or (p2.evaluate('window.__shell.engine?.stat(0, 0)') or 0) > 0), 300)
             f2 = files(p2)
             check('room: the host plays the mod', ok1)
             check('room: the member fetched the mod itself and joined', ok2 and 'dm4jam/maps/start.bsp' in f2 and 'dm4jam/gfx/conback.lmp' in f2,

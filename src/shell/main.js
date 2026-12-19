@@ -20,7 +20,8 @@ import { initRecords } from './records.js';
 import { Saver } from './saver.js';
 import { initFavicon } from './favicon.js';
 import { initCrt } from './crt.js';
-import { native, SITE } from '../offline/native.js';
+import { native, SITE, devPage } from '../offline/native.js';
+import { lightVideo, LIGHT_WIDTH, gpuInfo } from '../engine/gpu.js';
 
 const host = document.getElementById('game');
 const menuRoot = document.getElementById('menu');
@@ -41,13 +42,13 @@ async function loadIndex() {
   for (const base of ['', 'build/site/']) {
     try {
       const r = await fetch(base + 'content/index.json');
-      if (r.ok) { setBase(new URL(base, location.href).href); configure({ base: contentBase(), proxy: PROXY, fallback: native() ? SITE : '' }); return r.json(); }
+      if (r.ok) { setBase(new URL(base || '.', location.href).href); configure({ base: contentBase(), proxy: PROXY, fallback: native() ? SITE : '' }); return r.json(); }
     } catch { /* next */ }
   }
   throw new Error('content/index.json not found');
 }
 // the room server's pass-through for sources that may not be rehosted (Prodigy SE)
-const PROXY = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/fetch?url=' : 'https://sharequakeserver.viosarcade.xyz/fetch?url=';
+const PROXY = devPage() ? '/fetch?url=' : 'https://sharequakeserver.viosarcade.xyz/fetch?url=';
 
 // ---- games -------------------------------------------------------------------
 
@@ -85,6 +86,8 @@ async function startGameNow(spec, title, ticket) {
   const eng = await Engine.start({
     host, files,
     needMap: mapFetcher(spec, holder),
+    // (Video > Quality: light on a software renderer, src/engine/gpu.js: a smaller canvas)
+    maxWidth: lightVideo(settings.videoQuality) ? LIGHT_WIDTH : 0,
     args: [...args, '+exec', 'sharequake.cfg', ...(spec.args || [])],
     onLog: (t) => { console.log(t); app.records?.line(t); app.saver?.line(t); app.onLog?.(t); },   // (the console too, as the engine always printed there)
     onQuit: () => { if (app.engine === eng) toTitle(); },
@@ -427,12 +430,20 @@ async function boot() {
     settings: () => settings,
     command: (t) => app.engine?.command(t),
     look: (yaw, pitch) => app.engine?.touchLook(yaw, pitch),
+    // the view's pitch for the touch lookspring (single player: the engine's first view; null else)
+    viewPitch: (seat) => (seat === null || seat === undefined) && app.engine?.running ? app.engine.mod._sharequake_view_angle(0) : null,
     seatLook: (seat, yaw, pitch) => app.engine?.seatTouchLook(seat, yaw, pitch),
     pic: (n) => app.theme?.pic(n),
     smallText: (s, o) => app.theme?.smallText(s, o),
     onMenu: () => openMenu(app.S.pause()),
     sound: uiSound,
     saveLayout: (l) => update({ touchLayout: l }),
+    // a Team Fortress button's settings, merged (null clears one: { at: null } puts it back in the grid)
+    saveTfButton: (id, v) => {
+      const cur = { ...(settings.tfButtons?.[id] || {}), ...v };
+      for (const k of Object.keys(cur)) if (cur[k] === null) delete cur[k];
+      update({ tfButtons: { ...settings.tfButtons, [id]: cur } });
+    },
     // Team Fortress's pickers and buttons (src/input/tftouch.js): the one-player controls in a TF game
     tf: (tc) => (app.tfTouch?.wanted(tc) ? app.tfTouch : null),
     // the weapon picker: the player's stats and class (the engine's), each weapon's picture (weaponpic.js)
