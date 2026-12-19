@@ -25,7 +25,8 @@ export function xpEdition() {
 }
 
 /** A page from this machine's dev server (tools/devserver.py, wrangler dev): not the XP edition. */
-export const devPage = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !xpEdition();
+// (the Android app's page is https://localhost too: an app is never a test page)
+export const devPage = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !xpEdition() && !native();
 
 /** An app that carries its own files (no service worker, no install offer). */
 export const native = () => location.protocol === 'app:' || !!desktopApp() || isAndroidApp();

@@ -332,6 +332,11 @@ def main():
                         and B.evaluate('/Could not join the game: Game mismatch/.test((window.__shell.menu.screen?.panels?.() || []).flatMap((p) => p.items || []).filter((i) => i.type === "para").map((i) => i.text).join(" | "))'), 30)
             check('a joiner the server turns away is back in the room, with the reason', told)
             end_game('look off / on')
+            # the Android app: its page is https://localhost too, but it uses the real servers
+            app = A.evaluate('''async () => { const N = await import(new URL('src/offline/native.js', location.href).href); const dev = N.devPage();
+              window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
+              try { return [dev, N.devPage()]; } finally { delete window.Capacitor; } }''')
+            check('the Android app (a localhost page too) is not a test page: the real room server and downloads', app == [True, False], app)
             b.close()
     finally:
         if srv_proc:
