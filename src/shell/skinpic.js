@@ -190,7 +190,7 @@ async function texture(app, id, look, top, bottom) {
  * The model drawn into W x H RGBA (transparent around it): its head and upper body, fitted from the top.
  * crop false: the whole width (another model: TF's sentry gun and dispenser, src/input/tftouch.js).
  */
-export function drawModel(mdl, tex, W, H, { yaw = YAW, pitch = PITCH, frame = FRAME, crop = true } = {}) {
+export function drawModel(mdl, tex, W, H, { yaw = YAW, pitch = PITCH, frame = FRAME, crop = true, aspect = ASPECT } = {}) {
   const { verts, st, tris, nv, nt, sw, sh } = mdl;
   const cy = Math.cos(yaw * Math.PI / 180), sy = Math.sin(yaw * Math.PI / 180);
   const cp = Math.cos(pitch * Math.PI / 180), sp = Math.sin(pitch * Math.PI / 180);
@@ -209,7 +209,7 @@ export function drawModel(mdl, tex, W, H, { yaw = YAW, pitch = PITCH, frame = FR
     if (verts[i * 3 + 2] < z0 + (z1 - z0) * (1 - frame)) continue;
     x0 = Math.min(x0, X[i]); x1 = Math.max(x1, X[i]); y0 = Math.min(y0, Y[i]); y1 = Math.max(y1, Y[i]);
   }
-  if (crop) x0 = Math.max(x0, x1 - (y1 - y0) * ASPECT * 1.15);   // (wider than the picture: keep the back, cut the gun barrel in front)
+  if (crop) x0 = Math.max(x0, x1 - (y1 - y0) * aspect * 1.15);  // (wider than the picture: keep the back, cut the gun barrel in front)
   // vertex normals (faces summed) for a soft light from the upper left front
   const N = new Float32Array(nv * 3);
   for (let t = 0; t < nt; t++) {
@@ -275,17 +275,17 @@ export function drawModel(mdl, tex, W, H, { yaw = YAW, pitch = PITCH, frame = FR
 // ---- pictures -------------------------------------------------------------------------------
 
 const pictures = new Map();       // key -> Promise<canvas>
-function picture(app, id, look, top, bottom, W, H, frame = FRAME) {
+function picture(app, id, look, top, bottom, W, H, frame = FRAME, crop = true, aspect = ASPECT) {
   const fam = familyOf(app, id);
   const coloured = fam === '' || fam === 'tf' || fam === null;     // (8-bit skins take the colours)
-  const key = [look ? 1 : 0, id, coloured ? `${top}.${bottom}` : '', W, H, frame].join('|');
+  const key = [look ? 1 : 0, id, coloured ? `${top}.${bottom}` : '', W, H, frame, crop ? 1 : 0, aspect].join('|');
   if (!pictures.has(key)) {
     const p = (async () => {
       const mdl = await modelOf(app, id, look);
       const tex = await texture(app, id, look, top, bottom);
       const c = document.createElement('canvas');
       c.width = W; c.height = H;
-      c.getContext('2d').putImageData(new ImageData(drawModel(mdl, tex, W, H, { frame }), W, H), 0, 0);
+      c.getContext('2d').putImageData(new ImageData(drawModel(mdl, tex, W, H, { frame, crop, aspect }), W, H), 0, 0);
       return c;
     })();
     p.catch(() => pictures.delete(key));
@@ -299,19 +299,20 @@ function picture(app, id, look, top, bottom, W, H, frame = FRAME) {
  * pixel per device pixel (crisp at any scale); painted as soon as the picture is ready.
  * opts.top / opts.bottom: the colours (default: the player's); opts.look: the model's pak; opts.frame:
  * the part of the model's height shown, from the top (default 0.7; the lobby's portraits: head and
- * shoulders, src/shell/lobby.js).
+ * shoulders, src/shell/lobby.js); opts.aspect: the picture's width : height (default 0.75); opts.crop
+ * false: the figure's whole width, centred (default: its back kept, the gun's barrel cut off).
  */
-export function skinIcon(app, id, { h = 12, S = 1, top = settings.topColor, bottom = settings.bottomColor, look = settings.look, frame = FRAME } = {}) {
+export function skinIcon(app, id, { h = 12, S = 1, top = settings.topColor, bottom = settings.bottomColor, look = settings.look, frame = FRAME, aspect = ASPECT, crop = true } = {}) {
   const dpr = window.devicePixelRatio || 1;
   const unit = Math.max(1, Math.round(snapScale(S) * dpr));       // device pixels per menu pixel
-  const H = h * unit, W = Math.max(1, Math.round(h * ASPECT)) * unit;
+  const H = h * unit, W = Math.max(1, Math.round(h * aspect)) * unit;
   const el = document.createElement('canvas');
   el.width = W; el.height = H;
   el.className = 'skinpic';
   el.dataset.skin = id;
   el.style.width = W / dpr + 'px';
   el.style.height = H / dpr + 'px';
-  picture(app, id, !!look, top, bottom, W, H, frame).then((c) => {
+  picture(app, id, !!look, top, bottom, W, H, frame, crop, aspect).then((c) => {
     el.getContext('2d').drawImage(c, 0, 0);
     el.dataset.ready = '1';
   }, (e) => { el.dataset.failed = String(e && e.message || e); });

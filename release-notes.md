@@ -1,2 +1,3 @@
 ### Fixes
-- The Android app reaches the room server and the mod downloads. It was looking for them on the phone itself, so rooms showed the servers as down.
+- The room's player list: every player's picture sits in the same square slot and is no longer cut off (it was at 125% display scaling and on phones). Bots show a picture too.
+- The bots' line is short enough to fit: "Leave if full".

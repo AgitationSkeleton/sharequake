@@ -8,7 +8,9 @@ game's own skin, in its own colours) joins. Checks: the room carries each member
 of each page's player list has a portrait whose pixels are skinpic.js's picture of that skin in that
 member's colours (drawn afresh from the page's own settings, not the room's); the portraits differ
 (purpletron, the default skin in B's colours, the default skin in other colours); B changes its skin
-in Options (tf_scout) and A's list follows; the bots' row has no portrait.
+in Options (tf_scout) and A's list follows; the bots' row has the game's skin in grey. Then the
+rows' layout on a desktop, a 125% display and a phone: every row's portrait in the same square slot,
+the picture filling its width and never cut off by it, no text running out of its row (the bots' note wraps).
 """
 import argparse, http.server, os, shutil, subprocess, sys, threading, time, urllib.request
 from playwright.sync_api import sync_playwright
@@ -40,20 +42,20 @@ PORTRAITS = """async (want) => {
     if (c) {
       for (let i = 0; i < 100 && !c.dataset.ready && !c.dataset.failed; i++) await new Promise((k) => setTimeout(k, 50));
       r.skin = c.dataset.skin; r.ready = !!c.dataset.ready; r.failed = c.dataset.failed || null;
-      const w = want[r.name];
+      const w = r.bots ? { skin: '', topColor: 0, bottomColor: 0 } : want[r.name];
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
       r.opaque = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) r.opaque++;
       r.size = [c.width, c.height];
       r.hash = [...d].reduce((h, v) => (h * 31 + v) >>> 0, 7);
       if (w) {
-        const ref = skinIcon(app, w.skin, { h: 18, S, top: w.topColor, bottom: w.bottomColor, frame: 0.32 });
+        const ref = skinIcon(app, w.skin, { h: 18, S, top: w.topColor, bottom: w.bottomColor, frame: 0.4, aspect: 1 });
         for (let i = 0; i < 100 && !ref.dataset.ready && !ref.dataset.failed; i++) await new Promise((k) => setTimeout(k, 50));
         const e = ref.getContext('2d').getImageData(0, 0, ref.width, ref.height).data;
         let same = 0;
         if (e.length === d.length) for (let i = 0; i < d.length; i++) if (Math.abs(d[i] - e[i]) <= 2) same++;
         r.match = e.length === d.length ? same / d.length : 0;
         // the same skin in other colours: must not match (the colours are the member's)
-        const other = skinIcon(app, w.skin, { h: 18, S, top: (w.topColor + 5) % 14, bottom: (w.bottomColor + 5) % 14, frame: 0.32 });
+        const other = skinIcon(app, w.skin, { h: 18, S, top: (w.topColor + 5) % 14, bottom: (w.bottomColor + 5) % 14, frame: 0.4, aspect: 1 });
         for (let i = 0; i < 100 && !other.dataset.ready && !other.dataset.failed; i++) await new Promise((k) => setTimeout(k, 50));
         const o = other.getContext('2d').getImageData(0, 0, other.width, other.height).data;
         let diff = 0;
@@ -65,6 +67,14 @@ PORTRAITS = """async (want) => {
   }
   return out;
 }"""
+
+# each row's slot, picture and text, in CSS pixels
+LAYOUT = """() => [...document.querySelectorAll('#menu .pslot')].map((b) => {
+  const r = (e) => { const q = e.getBoundingClientRect(); return { x: q.left, y: q.top, r: q.right, b: q.bottom, w: q.width, h: q.height }; };
+  const f = b.querySelector('.pface'), c = f && f.querySelector('canvas');
+  return { row: b.dataset.name || 'bots ' + b.dataset.bots, bar: r(b), face: f && r(f), pic: c && r(c),
+           text: [...b.querySelectorAll('.pinfo canvas')].map(r), note: [...b.querySelectorAll('.pnote canvas')].length, notes: [...b.querySelectorAll('.pnote canvas')].map(r) };
+})"""
 
 
 class Hook(http.server.BaseHTTPRequestHandler):
@@ -166,7 +176,7 @@ def main():
                           r.get('skin') == w['skin'] and r.get('match', 0) > 0.99 and r.get('opaque', 0) > 40 and r.get('otherColoursDiffer') == (w['skin'] == '' or w['skin'].startswith('tf_')),
                           f"skin {r.get('skin')!r}, match {r.get('match', 0):.3f}, {r.get('opaque')} px, size {r.get('size')}, other colours differ {r.get('otherColoursDiffer')}")
                 bots = [r for r in rows if r['bots']]
-                check(f'{who}: the bots\' row has no portrait', bots and not any(r['has'] for r in bots), str(bots))
+                check(f'{who}: the bots\' row has the game\'s skin in grey', bots and all(r['has'] and r.get('ready') and r.get('skin') == '' and r.get('match', 0) > 0.99 for r in bots), str(bots))
                 return {r['name']: r for r in people}
 
             ra = rows_ok(A, 'A', want)
@@ -187,6 +197,36 @@ def main():
             check('B\'s portrait changed', ra2.get('Bravo', {}).get('hash') != ra['Bravo']['hash'])
             if a.shots:
                 shot(A, os.path.join(a.shots, 'lobbyskins-A2.png'))
+
+            # ---- the rows' layout: desktop, a 125% display, a phone (each joins the room: more rows) ----
+            for tag, vw, vh, dpr in (('desktop', 1280, 720, 1), ('125%', 1536, 864, 1.25), ('phone', 360, 640, 3)):
+                ctx = b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=dpr)
+                ctx.add_init_script(path=os.path.join(HERE, 'nolock.js'))
+                ctx.add_init_script("if (!localStorage.getItem('sharequake:settings')) localStorage.setItem('sharequake:settings', JSON.stringify({ playerName: 'WWWWWWWWWWWWWWW' }))")
+                pg = ctx.new_page()
+                pg.on('pageerror', lambda e: errors.append(str(e)))
+                pg.goto(base + query + f'&join={code}')
+                booted(pg)
+                wait(pg, lambda: in_lobby(pg) and pg.evaluate('document.querySelectorAll("#menu .pslot").length === 4 && document.querySelectorAll("#menu .pface canvas[data-ready]").length === 4'), 30)
+                rows = pg.evaluate(LAYOUT)
+                faces = [r for r in rows if r['face']]
+                eq = lambda a, b: abs(a - b) < 0.6
+                f0 = faces[0]['face'] if faces else None
+                check(f'{tag}: a portrait slot in every row, all at the same place and size',
+                      len(faces) == len(rows) == 4 and all(r['pic'] and eq(r['face']['x'], f0['x']) and eq(r['face']['w'], f0['w']) and eq(r['face']['h'], f0['h']) for r in faces),
+                      str([(r['row'], r['face']) for r in rows]))
+                check(f'{tag}: each picture square, the slot\'s width, never cut off by it',
+                      all(r['pic']['x'] >= r['face']['x'] - 0.6 and r['pic']['r'] <= r['face']['r'] + 0.6 and r['pic']['y'] >= r['face']['y'] - 0.6
+                          and r['pic']['b'] <= r['face']['b'] + 0.6 and eq(r['pic']['w'], r['face']['w']) and eq(r['pic']['w'], r['pic']['h']) for r in faces),
+                      str([(r['row'], r['face'], r['pic']) for r in faces]))
+                check(f'{tag}: no text runs out of its row (a 15-letter name, the bots\' note)',
+                      all(t['r'] <= r['bar']['r'] - 0.5 and t['b'] <= r['bar']['b'] + 0.5 for r in rows for t in r['text']),
+                      str([(r['row'], round(r['bar']['r']), [round(t['r']) for t in r['text']]) for r in rows]))
+                check(f'{tag}: the bots\' note is there (Leave if full), on one line', any(r['note'] == 3 and len({round(t['y']) for t in r['notes']}) == 1 for r in rows),
+                      str([r['notes'] for r in rows if r['note']]))
+                if a.shots:
+                    pg.query_selector('#menu [data-panel="players"]').screenshot(path=os.path.join(a.shots, f'lobbyskins-rows-{tag.strip("%")}.png'))
+                ctx.close()
             check('no page errors', not errors, '; '.join(errors[:3]))
             b.close()
     finally:

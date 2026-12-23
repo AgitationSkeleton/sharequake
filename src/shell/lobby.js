@@ -3,7 +3,9 @@
 //
 //   players   the room's people in their shirt and pants colours, each with a portrait of their skin
 //             on the player model (as ShareDoom's status bar faces): host crown, Host / Ready / Not
-//             ready, You; then the bots, who fill the free places (a person joining takes a bot's)
+//             ready, You; then the bots, who fill the free places (a person joining takes a bot's).
+//             Every row's portrait sits in the same square slot, the picture filling it, the shirt and
+//             pants colours in a strip under it
 //   buttons   Join game / Start / Ready, Options, Leave, and why Start waits
 //   chat      the room's chat log and a line to type in
 //   map       the chosen game and map
@@ -14,12 +16,13 @@
 // Wide windows get three columns, phones one or two (the menu scrolls). The room's state and actions
 // come from screens.js (L below).
 
-import { clone } from './theme.js';
+import { clone, snapScale } from './theme.js';
 import { skinIcon } from './skinpic.js';
 
 const MODE_NAME = { dm: 'Deathmatch', team: 'Team deathmatch', tf: 'Team Fortress', coop: 'Co-op' };
-const FACE_H = 18;                        // a player's portrait, in menu pixels high (style.css .pface)
-const FACE_FRAME = 0.32;                  // its part of the player model, from the top: head and shoulders
+const FACE_H = 18;                        // a player's portrait, in menu pixels, square (style.css .pface)
+const FACE_FRAME = 0.4;                   // its part of the player model, from the top: head and shoulders
+const BOT_COLOUR = 0;                     // the bots' portrait: the default skin in grey (their colours vary)
 const ACCESS_NAME = { public: 'Public', password: 'Password', invite: 'Invite only' };
 export const ROOM_MAX = 16;               // people in a room (server/src/room.js MAX_MEMBERS); bots never count
 
@@ -103,10 +106,8 @@ export function lobbyScreen(L) {
     const top = colourOf(m.top), bottom = colourOf(m.bottom);
     bar.style.setProperty('--pc', dim(top, 0.32) || 'rgb(70, 50, 30)');
     bar.style.setProperty('--pd', dim(bottom || top, 0.18) || 'rgb(40, 28, 16)');
-    const sw = document.createElement('div');
-    sw.className = 'swatch';
-    sw.style.setProperty('--st', top || '#7a5a3a');
-    sw.style.setProperty('--sb', bottom || top || '#4a3420');
+    bar.style.setProperty('--st', top || '#7a5a3a');
+    bar.style.setProperty('--sb', bottom || top || '#4a3420');
     const info = document.createElement('div');
     info.className = 'pinfo';
     const name = document.createElement('div');
@@ -122,19 +123,28 @@ export function lobbyScreen(L) {
     else tag('Not ready', 'gray', 'notready');
     if (m.id === s.you) tag('You', null, 'you');
     info.append(name, tags);
-    bar.append(sw, portrait(m, S), info);
+    const shirt = Number.isInteger(m.top) ? m.top : 0, pants = Number.isInteger(m.bottom) ? m.bottom : shirt;
+    bar.append(portrait(typeof m.skin === 'string' ? m.skin : '', shirt, pants, S), info);
     return bar;
   }
 
   /**
-   * A member's skin on the player model, head and shoulders (skinpic.js), in their colours: ShareDoom's
-   * face beside each player. The member's own skin, else the game's (''); the model as this page looks.
+   * A skin on the player model, head and shoulders (skinpic.js), in the given colours: ShareDoom's face
+   * beside each player. The member's own skin, else the game's (''); the model as this page looks. The
+   * same square slot in every row (style.css .pface), the picture filling it: a square picture, so the
+   * head is in the middle (skinpic.js keeps the back and cuts the gun's barrel to the picture's width).
+   * The slot takes the picture's own size: the picture is drawn in whole device pixels per menu pixel
+   * (snapScale), which at a fractional display scale (125%: S 2 -> 2.4) is bigger than S menu pixels,
+   * and a slot of S menu pixels cut it off.
    */
-  function portrait(m, S) {
+  function portrait(skin, top, bottom, S) {
     const box = document.createElement('div');
     box.className = 'pface';
-    const top = Number.isInteger(m.top) ? m.top : 0, bottom = Number.isInteger(m.bottom) ? m.bottom : top;
-    box.append(skinIcon(app, typeof m.skin === 'string' ? m.skin : '', { h: FACE_H, S, top, bottom, frame: FACE_FRAME }));
+    const u = snapScale(S);
+    box.style.width = `${FACE_H * u}px`;
+    box.style.height = `${(FACE_H + 2) * u}px`;         // (and the colours' strip under the picture)
+    box.style.setProperty('--strip', `${2 * u}px`);
+    box.append(skinIcon(app, skin, { h: FACE_H, S, top, bottom, frame: FACE_FRAME, aspect: 1 }));
     return box;
   }
 
@@ -144,8 +154,6 @@ export function lobbyScreen(L) {
     bar.dataset.bots = n;
     bar.style.setProperty('--pc', 'rgb(46, 46, 46)');
     bar.style.setProperty('--pd', 'rgb(24, 24, 24)');
-    const sw = document.createElement('div');
-    sw.className = 'swatch';
     const info = document.createElement('div');
     info.className = 'pinfo';
     const name = document.createElement('div');
@@ -156,11 +164,13 @@ export function lobbyScreen(L) {
     const skill = { 0.25: 'Easy', 0.5: 'Normal', 0.75: 'Hard', 1: 'Nightmare' }[st.botSkill] || '';
     tags.append(clone(t.smallText('Bot', { color: 'gold' }), S));
     if (skill) tags.append(clone(t.smallText(skill, { color: 'gray' }), S));
-    tags.append(clone(t.smallText('Make room for players', { color: 'gray' }), S));
-    info.append(name, tags);
-    const face = document.createElement('div');
-    face.className = 'pface';                         // (lined up with the people's)
-    bar.append(sw, face, info);
+    // a person joining a full game takes a bot's place (nb_bot.c NB_MakeRoomForHuman). Short enough for
+    // one line on a phone; word by word all the same, so it wraps rather than being cut off
+    const note = document.createElement('div');
+    note.className = 'ptags pnote';
+    for (const w of 'Leave if full'.split(' ')) note.append(clone(t.smallText(w, { color: 'gray' }), S));
+    info.append(name, tags, note);
+    bar.append(portrait('', BOT_COLOUR, BOT_COLOUR, S), info);
     return bar;
   }
 

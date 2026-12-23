@@ -180,16 +180,16 @@ body:not([data-state="title"]) #update-notice { display: none; }
 #menu .pslot .pinfo { display: grid; gap: calc(var(--s) * 2px); min-width: 0; }
 #menu .pslot .pname, #menu .pslot .ptags { display: flex; align-items: center; gap: calc(var(--s) * 4px); flex-wrap: wrap; }
 #menu .pslot .pinfo canvas { filter: drop-shadow(calc(var(--s) * 1px) calc(var(--s) * 1px) 0 rgba(0, 0, 0, .85)); }
-/* ShareQuake's rooms (lobby.js): up to 16 people, so a slim bar; the swatch is the shirt over the pants */
+/* ShareQuake's rooms (lobby.js): up to 16 people, so a slim bar */
 #menu .pslot.compact { min-height: calc(var(--s) * 20px); gap: calc(var(--s) * 3px); padding: calc(var(--s) * 1px) calc(var(--s) * 2px); }
 #menu .pslot.compact .pinfo { gap: calc(var(--s) * 1px); }
-#menu .pslot .swatch { flex: 0 0 auto; width: calc(var(--s) * 6px); height: calc(var(--s) * 16px);
-  background: linear-gradient(var(--st, #555) 50%, var(--sb, #333) 50%); box-shadow: 0 0 0 calc(var(--s) * 1px) rgba(0, 0, 0, .7); }
-#menu .pslot.bot .swatch { background: repeating-linear-gradient(45deg, #444 0 2px, #222 2px 4px); }
-/* each person's skin on the player model, head and shoulders (lobby.js portrait): ShareDoom's faces */
-#menu .pslot .pface { flex: 0 0 auto; display: flex; align-items: flex-end; justify-content: center; overflow: hidden;
-  width: calc(var(--s) * 14px); height: calc(var(--s) * 18px); background: rgba(0, 0, 0, .35); }
-#menu .pslot.bot .pface { background: none; }
+/* each row's skin on the player model, head and shoulders (lobby.js portrait): ShareDoom's faces. One
+   square slot in every row, the picture filling it (lobby.js sizes it to the picture); under it the
+   shirt and pants colours */
+#menu .pslot .pface { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: center; overflow: hidden;
+  width: calc(var(--s) * 18px); height: calc(var(--s) * 20px); box-shadow: 0 0 0 calc(var(--s) * 1px) rgba(0, 0, 0, .7);
+  background: linear-gradient(90deg, var(--st, #555) 50%, var(--sb, #333) 50%) bottom / 100% var(--strip, calc(var(--s) * 2px)) no-repeat, rgba(0, 0, 0, .45); }
+#menu .pslot.bot .pface { background: repeating-linear-gradient(45deg, #666 0 2px, #333 2px 4px) bottom / 100% var(--strip, calc(var(--s) * 2px)) no-repeat, rgba(0, 0, 0, .45); }
 #menu .roomcard.nothumb { grid-template-columns: minmax(0, 1fr) auto; }
 #menu .layout-find.find1 .roomcard.nothumb { grid-template-columns: minmax(0, 1fr); }
 
