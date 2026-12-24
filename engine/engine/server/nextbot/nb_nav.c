@@ -1533,10 +1533,30 @@ static void NBNav_MarkTraps(void)
 	Z_Free(start); Z_Free(fill); Z_Free(rev); Z_Free(queue); Z_Free(ok);
 }
 
-/* doors a bot can't open by walking up to them: a func_door with a targetname that no trigger (or TF
-   goal) fires, i.e. only a button opens it (dm1's bars), or a shootable one. While such a door is shut
+#define NB_KEYS (131072 | 262144)   /* IT_KEY1 (silver), IT_KEY2 (gold): a key door's .items */
+
+/* doors a bot can't open by walking up to them: a func_door with a targetname that no trigger by it (or
+   TF goal) fires, i.e. only a button or something elsewhere opens it (dm1's bars), or a shootable one. While such a door is shut
    the areas it stands in are closed to paths; before this bots walked into it and waited there. */
-static qboolean NB_DoorTriggered(const char *targetname)
+/* a trigger just past a key door: only a player with the key gets to it (lqdm12's gate1 opens from
+   the cage behind the silver bars) */
+static qboolean NB_ByKeyDoor(edict_t *t)
+{
+	int k;
+	for (k = 1; k < sv.world.num_edicts; k++)
+	{
+		edict_t *d = EDICT_NUM_PB(svprogfuncs, k);
+		if (ED_ISFREE(d) || !((int)d->v->items & NB_KEYS) || (strncmp(NB_Classname(d), "func_door", 9) && strcmp(NB_Classname(d), "door")))
+			continue;
+		if (t->v->absmin[0] < d->v->absmax[0] + 64 && t->v->absmax[0] > d->v->absmin[0] - 64
+			&& t->v->absmin[1] < d->v->absmax[1] + 64 && t->v->absmax[1] > d->v->absmin[1] - 64
+			&& t->v->absmin[2] < d->v->absmax[2] + 64 && t->v->absmax[2] > d->v->absmin[2] - 64)
+			return true;
+	}
+	return false;
+}
+
+static qboolean NB_DoorTriggered(const char *targetname, edict_t *door, int depth)
 {
 	int k;
 	for (k = 1; k < sv.world.num_edicts; k++)
@@ -1546,8 +1566,26 @@ static qboolean NB_DoorTriggered(const char *targetname)
 		if (ED_ISFREE(t) || strcmp(PR_GetString(svprogfuncs, t->v->target), targetname))
 			continue;
 		cn = NB_Classname(t);
-		if (strcmp(cn, "func_button") && strcmp(cn, "button"))
-			return true;   /* trigger_multiple, trigger_once, a TF goal, a relay...: assume it opens for players */
+		if (!strcmp(cn, "func_button") || !strcmp(cn, "button"))
+			continue;
+		if (!strcmp(cn, "trigger_relay") || !strcmp(cn, "trigger_counter"))
+		{	/* passes it on: whatever fires the relay opens the door */
+			const char *tn = PR_GetString(svprogfuncs, t->v->targetname);
+			if (*tn && depth < 4 && NB_DoorTriggered(tn, door, depth + 1))
+				return true;
+			continue;
+		}
+		if (!strncmp(cn, "trigger_", 8))
+		{	/* a touch trigger opens it for a player walking up only if it's by the door (lqdm12's gates
+			   "open elsewhere": their triggers are in other rooms) */
+			if (t->v->absmin[0] < door->v->absmax[0] + 256 && t->v->absmax[0] > door->v->absmin[0] - 256
+				&& t->v->absmin[1] < door->v->absmax[1] + 256 && t->v->absmax[1] > door->v->absmin[1] - 256
+				&& t->v->absmin[2] < door->v->absmax[2] + 128 && t->v->absmax[2] > door->v->absmin[2] - 128
+				&& !NB_ByKeyDoor(t))
+				return true;
+			continue;
+		}
+		return true;   /* a TF goal, a monster's death...: assume it opens for players */
 	}
 	return false;
 }
@@ -1568,11 +1606,16 @@ static void NBNav_MarkLockedDoors(void)
 		if (ED_ISFREE(e))
 			continue;
 		cn = NB_Classname(e);
-		if (strncmp(cn, "func_door", 9) && strcmp(cn, "door"))
-			continue;
 		tn = PR_GetString(svprogfuncs, e->v->targetname);
-		if (!(e->v->health > 0 || (*tn && !NB_DoorTriggered(tn))))
+		if (!strcmp(cn, "func_plat") || !strcmp(cn, "plat"))
+		{	/* a lift with a targetname can be parked up (NBLoco_LiftParked): its shaft is closed then */
+			if (!*tn)
+				continue;
+		}
+		else if (strncmp(cn, "func_door", 9) && strcmp(cn, "door"))
 			continue;
+		else if (!(e->v->health > 0 || (*tn && !NB_DoorTriggered(tn, e, 0)) || ((int)e->v->items & NB_KEYS)))
+			continue;   /* (a key door is shut to bots without its key: lqdm12's bars round the Quad) */
 		for (j = 0; j < nb_mesh.numareas; j++)
 			if (NB_RectOverlap(&nb_mesh.areas[j], e->v->absmin, e->v->absmax, 0))
 			{
@@ -1606,7 +1649,21 @@ void NBNav_BlockUnderDoor(edict_t *door, const vec3_t ofs)
 		}
 }
 
-/* is a door that only a button or a shot opens shut across this area right now? */
+/* is a path's goal area shut? As NBNav_DoorShut, but a door that opens when shot stays a goal (to
+   shoot it). An item behind lqdm12's bars and gates shares an area with them. */
+qboolean NBNav_GoalShut(unsigned int area)
+{
+	edict_t *e;
+	if (!nb_mesh.areadoor || !nb_mesh.areadoor[area] || nb_mesh.areadoor[area] >= sv.world.num_edicts)
+		return false;
+	e = EDICT_NUM_PB(svprogfuncs, nb_mesh.areadoor[area]);
+	if (ED_ISFREE(e) || e->v->health > 0)
+		return false;
+	return NBNav_DoorShut(area);
+}
+
+/* is a door that only a button, a shot or a key we don't have opens shut across this area right now? */
+int nb_pathkeys;
 qboolean NBNav_DoorShut(unsigned int area)
 {
 	edict_t *e;
@@ -1618,6 +1675,14 @@ qboolean NBNav_DoorShut(unsigned int area)
 	if (ED_ISFREE(e))
 		return false;
 	a = &nb_mesh.areas[area];
+	if (!strcmp(NB_Classname(e), "func_plat") || !strcmp(NB_Classname(e), "plat"))
+	{	/* a parked lift closes the floor in its footprint below its top (under it, or inside it: e1m5's
+		   is a pillar standing on the floor), not its top */
+		extern qboolean NBLoco_LiftParked(edict_t *lift);
+		return a->maxs[2] < e->v->absmax[2] - 30 && NBLoco_LiftParked(e);
+	}
+	if (((int)e->v->items & NB_KEYS) && ((int)e->v->items & nb_pathkeys) && !(e->v->health > 0))
+		return false;   /* we have its key */
 	fz = min(min(a->z[0], a->z[1]), min(a->z[2], a->z[3]));
 	/* where the door is now: in the area's footprint, from above ankle height to below head height */
 	return a->maxs[0] > e->v->absmin[0] && a->mins[0] < e->v->absmax[0]

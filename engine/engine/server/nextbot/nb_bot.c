@@ -748,6 +748,10 @@ static void NB_Think(nbbot_t *bot, float dt)
 			bot->wantjump = true;
 		}
 		NBLoco_UpdateStuck(bot);
+		{
+			extern qboolean NBLoco_LeaveLiftShaft(nbbot_t *bot);
+			NBLoco_LeaveLiftShaft(bot);
+		}
 		/* fallen somewhere with no way out (a sealed pit): respawn rather than swim about for ever */
 		{
 			int here = NBNav_AreaAt(ed->v->origin, ed->v->waterlevel >= 2 ? 600 : 96);
@@ -1145,8 +1149,10 @@ void NB_Init(void)
 	{
 		extern void NB_InitDebugCommands(void);
 		extern void NBTF_InitCommands(void);
+		extern void NBDM_InitCommands(void);
 		NB_InitDebugCommands();
 		NBTF_InitCommands();
+		NBDM_InitCommands();
 	}
 }
 

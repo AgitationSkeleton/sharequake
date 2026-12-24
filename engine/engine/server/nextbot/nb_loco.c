@@ -88,8 +88,9 @@ void NBBody_Update(nbbot_t *bot, float dt)
 	VectorSubtract(bot->aimtarget, eye, dir);
 	if (VectorLength(dir) < 1)
 		return;
+	/* with meshpitch false VectorAngles already gives view pitch (positive looks down): negating it
+	   made a bot look up at anyone below its eyes, so it fired and swung its axe over their heads */
 	VectorAngles(dir, NULL, want, false);
-	want[PITCH] = -want[PITCH];   /* VectorAngles gives model pitch; view pitch is inverted */
 	dy = NB_AngleMod(want[YAW] - bot->viewangles[YAW]);
 	dp = NB_AngleMod(want[PITCH] - bot->viewangles[PITCH]);
 	maxturn = bot->aimspeed * dt;
@@ -177,6 +178,71 @@ qboolean NBLoco_LiftDown(edict_t *lift)
 	vec3_t pos2;
 	NB_GetVector(lift, "pos2", pos2);
 	return fabs(lift->v->origin[2] - pos2[2]) < 2 && lift->v->velocity[2] == 0;
+}
+
+/* a lift that won't come down by itself: up, still, with nothing scheduled (a func_plat with a
+   targetname starts raised and stays there until its button is pressed: e1m5's "t2").
+   A plat at the top normally has its trip down scheduled (nextthink, on the pusher's ltime). */
+qboolean NBLoco_LiftParked(edict_t *lift)
+{
+	vec3_t pos1;
+	if (!*PR_GetString(svprogfuncs, lift->v->targetname))
+		return false;
+	NB_GetVector(lift, "pos1", pos1);
+	return fabs(lift->v->origin[2] - pos1[2]) < 2 && lift->v->velocity[2] == 0 && lift->v->nextthink <= lift->v->ltime;
+}
+
+/* in a lift's shaft with the lift above our head: its trigger fills the shaft, so it stays up for as
+   long as we stand there (a chase or a fight can lead in, the wait at the rim only covers paths), and
+   one coming down crushes us. Walk out of the footprint, the nearest open way. Called each think,
+   after the actions: true while it steers. */
+qboolean NBLoco_LeaveLiftShaft(nbbot_t *bot)
+{
+	edict_t *self = NB_Self(bot), *lift;
+	vec3_t goal;
+	trace_t tr;
+	float d[4];
+	int side, k, order[4] = { 0, 1, 2, 3 };
+	if (!NB_IsAlive(self) || !((int)self->v->flags & FL_ONGROUND))
+		return false;
+	lift = NBLoco_LiftAt(self->v->origin);
+	if (!lift || self->v->origin[2] + nb_hmaxs[2] > lift->v->absmin[2] + 1)
+		return false;   /* none, or we're riding it */
+	if (NBLoco_LiftDown(lift) || (!NBLoco_LiftParked(lift) && lift->v->absmin[2] - (self->v->origin[2] + nb_hmaxs[2]) > 160))
+		return false;   /* a lift high above a deep shaft isn't ours to wait under */
+	/* distances to the four sides of the footprint, nearest first */
+	d[0] = self->v->origin[0] - lift->v->absmin[0];
+	d[1] = lift->v->absmax[0] - self->v->origin[0];
+	d[2] = self->v->origin[1] - lift->v->absmin[1];
+	d[3] = lift->v->absmax[1] - self->v->origin[1];
+	for (k = 0; k < 4; k++)
+	{
+		int j, t;
+		for (j = k + 1; j < 4; j++)
+			if (d[order[j]] < d[order[k]])
+				t = order[k], order[k] = order[j], order[j] = t;
+	}
+	for (k = 0; k < 4; k++)
+	{
+		side = order[k];
+		VectorCopy(self->v->origin, goal);
+		switch (side)
+		{
+		case 0: goal[0] = lift->v->absmin[0] - 40; break;
+		case 1: goal[0] = lift->v->absmax[0] + 40; break;
+		case 2: goal[1] = lift->v->absmin[1] - 40; break;
+		default: goal[1] = lift->v->absmax[1] + 40; break;
+		}
+		tr = World_Move(&sv.world, self->v->origin, (float*)nb_hmins, (float*)nb_hmaxs, goal, MOVE_NOMONSTERS, (wedict_t*)self);
+		if (tr.fraction >= 0.95f && !tr.startsolid)
+		{
+			goal[2] -= 24;
+			NBLoco_SetGoal(bot, goal);
+			bot->path.valid = false;
+			return true;
+		}
+	}
+	return false;
 }
 
 /* in the air, steering at target: QW air control adds speed only while the velocity along the wish
@@ -300,6 +366,12 @@ qboolean NBLoco_FollowPath(nbbot_t *bot)
 				if (nb_mesh.areas[p->seg[k].area].flags & NBAREA_PLAT)
 				{
 					edict_t *lift = NBLoco_LiftAt(p->seg[k].pos);
+					if (lift && NBLoco_LiftParked(lift))
+					{	/* it won't come down: paths avoid its shaft now (NBNav_DoorShut), find another */
+						p->valid = false;
+						bot->hasmovegoal = false;
+						return true;
+					}
 					if (lift && !NBLoco_LiftDown(lift))
 					{
 						vec3_t c;
@@ -460,6 +532,7 @@ qboolean NBLoco_PathTo(nbbot_t *bot, const vec3_t goal, float repath)
 	if (!bot->path.valid || NB_Time() - bot->path.computed > repath || Distance(goal, bot->path.goal) > 64)
 	{
 		team = NB_TeamOf(self);
+		nb_pathkeys = (int)self->v->items;
 		if (!NBPath_Compute(&bot->path, self->v->origin, goal, team, NULL, NULL))
 		{
 			if (NBLoco_BackToMesh(bot))
@@ -478,9 +551,11 @@ void NBLoco_UpdateStuck(nbbot_t *bot)
 	float now = NB_Time();
 	if (!bot->hasmovegoal || !NB_IsAlive(self)
 		|| (fabs(bot->movegoal[0] - self->v->origin[0]) < 40 && fabs(bot->movegoal[1] - self->v->origin[1]) < 40
-			&& fabs(bot->movegoal[2] + 24 - self->v->origin[2]) < 40))
+			&& fabs(bot->movegoal[2] + 24 - self->v->origin[2]) < 40
+			&& !(bot->path.valid && bot->path.cur + 1 < bot->path.numsegs)))
 	{	/* no goal, or holding position on purpose: not stuck (a goal right above/below us, e.g. on a ramp
-		   beside us, isn't "arrived") */
+		   beside us, isn't "arrived"). Close to a point partway along a path is no arrival: a shut door
+		   on the way (lqdm12's gates) holds a bot there, short of the point, for ever */
 		bot->stucktime = 0;
 		VectorCopy(self->v->origin, bot->stuckpos);
 		bot->laststuckcheck = now;

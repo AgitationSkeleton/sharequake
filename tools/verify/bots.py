@@ -23,6 +23,7 @@ def main():
     ap.add_argument('--tf', action='store_true', help='Team Fortress (2fort5r etc.): teamplay, bots pick teams and classes')
     ap.add_argument('--bots', type=int, default=3)
     ap.add_argument('--play', type=float, default=40, help='seconds of play')
+    ap.add_argument('--melee', action='store_true', help='qw_bot_meleeonly 1: axe fights')
     ap.add_argument('--shots')
     ap.add_argument('--gpu', action='store_true')
     a = ap.parse_args()
@@ -45,7 +46,7 @@ def main():
             args = f'-game fortress +set deathmatch 3 +set teamplay 21 +set fraglimit 0 +set timelimit 0 +set qw_bot_quota {a.bots} +set qw_bot_quota_mode 0 +map {a.map}'
             url = f'dev/engine.html?set=tf&tfmaps={a.map}'
         else:
-            args = f'+set deathmatch 1 +set fraglimit 0 +set timelimit 0 +set qw_bot_quota {a.bots} +set qw_bot_quota_mode 0 +map {a.map}'
+            args = f'+set deathmatch 1 +set fraglimit 0 +set timelimit 0 +set qw_bot_quota {a.bots} +set qw_bot_quota_mode 0 +set qw_bot_meleeonly {int(a.melee)} +map {a.map}'
             url = f'dev/engine.html?set=lq&maps={a.map}'
         page.goto(f'http://127.0.0.1:{PORT}/{url}&args={urllib.parse.quote(args)}')
         t0 = time.time()
@@ -73,6 +74,22 @@ def main():
         bots_lines = [l for l in s2 if row.search(l)]
         check('bots in the game', len(bots_lines) >= a.bots, f'{len(bots_lines)} bots')
         check('the bots moved', s1 != s2)
+        n = len(log)
+        page.evaluate("Module.command('qw_bot_aimstats')")
+        page.wait_for_timeout(1000)
+        aims = {}
+        for l in log[n:]:
+            m = re.match(r'aimstats (\w+): (\d+) shots, (\d+) on target, (\d+) over the head', l)
+            if m:
+                aims[m.group(1)] = tuple(int(x) for x in m.groups()[1:])
+                print('   ', l)
+        # the view ray of a trigger pull should mostly be on the enemy, and rarely over its head
+        kind = 'melee' if a.melee else 'ranged'
+        shots, hits, over = aims.get(kind, (0, 0, 0))
+        if not a.tf:  # (TF's attack actions aren't sampled)
+            check(f'{kind} aim on target', shots >= 10 and hits >= shots * (0.5 if a.melee else 0.3),
+              f'{hits}/{shots} on target')
+            check(f'{kind} aim not over heads', shots >= 10 and over <= shots * 0.15, f'{over}/{shots} over the head')
         frag = [l for l in log if re.search(r'(was|by|ate|fragged|killed|died|rides|telefragged|blew)', l)]
         check('frags happened (obituaries)', len(frag) > 0, f'{len(frag)} obituaries, e.g. {frag[0][:60] if frag else "-"}')
         if a.shots:

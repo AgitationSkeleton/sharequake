@@ -10,5 +10,8 @@
   for (const k of ['requestPointerLock', 'webkitRequestPointerLock', 'mozRequestPointerLock']) pin(Element.prototype, k, lock);
   for (const k of ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen', 'mozRequestFullScreen']) pin(Element.prototype, k, ok);
   if (navigator.keyboard) pin(navigator.keyboard, 'lock', ok);
+  // the real machine's gamepads stay out of tests (tests with fake pads put theirs over this one)
+  pin(Navigator.prototype, 'getGamepads', function () { return [null, null, null, null]; });
+  for (const t of ['gamepadconnected', 'gamepaddisconnected']) window.addEventListener(t, (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
   window.__testNoLock = true;
 })();

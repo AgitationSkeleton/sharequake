@@ -123,6 +123,8 @@ typedef struct nbmesh_s
 } nbmesh_t;
 
 qboolean NBNav_DoorShut(unsigned int area);
+qboolean NBNav_GoalShut(unsigned int area);
+extern int nb_pathkeys;   /* the keys (IT_KEY1/IT_KEY2) of the bot a path is being found for */
 void NBNav_BlockUnderDoor(edict_t *door, const vec3_t ofs);
 
 extern nbmesh_t nb_mesh;
@@ -275,6 +277,8 @@ struct nbbot_s
 	vec3_t aimtarget;         /* where we want to look */
 	qboolean hasaim;
 	float aimspeed;           /* degrees/s */
+	vec3_t wobblefrom, wobbleto;   /* aim error drifts between these (NB_LeadTarget) */
+	float wobblestart, wobbleend;
 	int buttons;              /* buttons for this frame (BUTTON_ATTACK, BUTTON_JUMP) */
 	int impulse;              /* impulse for this frame */
 	float nextimpulse;

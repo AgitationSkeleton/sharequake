@@ -265,6 +265,50 @@ static const nbweapon_t *NBDM_ChooseWeapon(nbbot_t *bot, float dist)
 	return best;
 }
 
+/* qw_bot_aimstats: of the frames a bot pulls the trigger, how many have its view ray on the enemy
+   (hitscan and melee aim; the axe reaches 64 units). Says whether the view pitch is right. */
+static unsigned int nb_aimshots[2], nb_aimhits[2], nb_aimover[2];
+static void NBDM_AimSample(nbbot_t *bot, edict_t *enemy, qboolean melee)
+{
+	edict_t *self = NB_Self(bot);
+	vec3_t eye, fwd, end;
+	trace_t tr;
+	VectorAdd(self->v->origin, self->v->view_ofs, eye);
+	if (!self->v->view_ofs[2])
+		eye[2] += 22;
+	AngleVectors(bot->viewangles, fwd, NULL, NULL);
+	VectorMA(eye, melee ? 64 : 4096, fwd, end);
+	tr = World_Move(&sv.world, eye, vec3_origin, vec3_origin, end, MOVE_NORMAL, (wedict_t*)self);
+	if (melee && Distance(self->v->origin, enemy->v->origin) > 80)
+		return;   /* still closing in: out of the axe's reach whatever the aim */
+	nb_aimshots[melee]++;
+	if (tr.ent == (wedict_t*)enemy)
+		nb_aimhits[melee]++;
+	else
+	{	/* a miss above the enemy's head height where the ray passes it */
+		float d = Distance(eye, enemy->v->origin);
+		vec3_t at;
+		VectorMA(eye, d, fwd, at);
+		if (at[2] > enemy->v->origin[2] + enemy->v->maxs[2])
+			nb_aimover[melee]++;
+	}
+}
+
+static void NBDM_AimStats_f(void)
+{
+	int m;
+	for (m = 0; m < 2; m++)
+		Con_Printf("aimstats %s: %u shots, %u on target, %u over the head\n", m ? "melee" : "ranged",
+			nb_aimshots[m], nb_aimhits[m], nb_aimover[m]);
+	if (Cmd_Argc() > 1 && !strcmp(Cmd_Argv(1), "reset"))
+		memset(nb_aimshots, 0, sizeof(nb_aimshots)), memset(nb_aimhits, 0, sizeof(nb_aimhits)), memset(nb_aimover, 0, sizeof(nb_aimover));
+}
+
+void NBDM_InitCommands(void)
+{
+	Cmd_AddCommandD("qw_bot_aimstats", NBDM_AimStats_f, "qw_bot_aimstats [reset]: how often the bots' trigger pulls are aimed at their enemy");
+}
+
 /* aim point with lead for projectiles */
 void NB_LeadTarget(nbbot_t *bot, edict_t *enemy, float speed, vec3_t out)
 {
@@ -283,12 +327,25 @@ void NB_LeadTarget(nbbot_t *bot, edict_t *enemy, float speed, vec3_t out)
 		if (speed >= 900 && Distance(eye, out) > 250)
 			out[2] -= 18;
 	}
-	/* skill-based wobble */
+	/* skill-based wobble: an error that drifts from one random offset to the next over a few tenths
+	   of a second (a new random offset every frame made the view shake when spectated) */
 	{
-		float err = (1 - bot->skill) * 40;
-		out[0] += crandom() * err;
-		out[1] += crandom() * err;
-		out[2] += crandom() * err * 0.5f;
+		float err = (1 - bot->skill) * 40, now = NB_Time(), f;
+		int k;
+		if (now >= bot->wobbleend || now < bot->wobblestart)
+		{
+			f = bot->wobbleend > bot->wobblestart && now < bot->wobbleend + 1 ? 1 : 0;
+			VectorCopy(f ? bot->wobbleto : vec3_origin, bot->wobblefrom);
+			bot->wobbleto[0] = crandom() * err;
+			bot->wobbleto[1] = crandom() * err;
+			bot->wobbleto[2] = crandom() * err * 0.5f;
+			bot->wobblestart = now;
+			bot->wobbleend = now + 0.3f + frandom() * 0.3f;
+		}
+		f = (now - bot->wobblestart) / (bot->wobbleend - bot->wobblestart);
+		f = f * f * (3 - 2 * f);
+		for (k = 0; k < 3; k++)
+			out[k] += bot->wobblefrom[k] + (bot->wobbleto[k] - bot->wobblefrom[k]) * f;
 	}
 }
 
@@ -411,8 +468,12 @@ static nbresult_t Attack_Update(nbbot_t *bot, nbaction_t *self, float dt)
 	NB_LeadTarget(bot, e, a->weapon->speed, aim);
 	NBBody_AimAt(bot, aim);
 	if (now - bot->enemyfirstseen > bot->reaction && NBBody_IsAimedAt(bot, aim, 6 + (1 - bot->skill) * 10)
-		&& !((a->weapon->item == IT_ROCKET_LAUNCHER || a->weapon->item == IT_GRENADE_LAUNCHER) && dist < 140))
+		&& !((a->weapon->item == IT_ROCKET_LAUNCHER || a->weapon->item == IT_GRENADE_LAUNCHER) && dist < 140)
+		&& !(a->weapon->item == IT_AXE && dist > 100))   /* the axe reaches 64 units from the eye */
+	{
 		bot->buttons |= 1;
+		NBDM_AimSample(bot, e, a->weapon->item == IT_AXE);
+	}
 	/* a stand-off (across a gap, ledge to ledge) that isn't getting closer: leave this enemy alone for a
 	   while and go on (before this both bots stood shooting at each other's ledge for minutes) */
 	if (!a->checkat)
