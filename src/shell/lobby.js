@@ -216,6 +216,9 @@ export function lobbyScreen(L) {
 
   // ---- room: the code, its link ----------------------------------------------------------------
   function roomItems(s, room) {
+    // (a local game: found on the network or nearby, never by code)
+    const local = L.local?.();
+    if (local) return [{ type: 'para', text: `${local} game`, color: 'gold', center: true }];
     return [
       {
         type: 'custom', cls: 'code-row',
@@ -293,6 +296,9 @@ function crown(S) {
 export function findGameScreen(F) {
   const { app } = F;
   const st = { rooms: null, error: '', search: '', code: '', rtt: 0 };
+  const local = F.local ? { lan: 'LAN', bt: 'Bluetooth' }[F.local] : null;
+  // (local rooms: the list follows the hosts as they are found and lost)
+  F.update = (rooms) => { st.rooms = rooms; app.menu.render(); };
 
   const refresh = async () => {
     st.rooms = null;
@@ -301,8 +307,8 @@ export function findGameScreen(F) {
     const t0 = performance.now();
     try {
       st.rooms = await F.list();
-      st.rtt = Math.round(performance.now() - t0);
-    } catch { st.error = 'The room server did not answer.'; }
+      st.rtt = local ? 0 : Math.round(performance.now() - t0);
+    } catch (e) { st.error = local ? e?.message || 'Could not look for games.' : 'The room server did not answer.'; }
     app.menu.render();
   };
   refresh();
@@ -323,8 +329,9 @@ export function findGameScreen(F) {
   });
 
   const screen = {
-    title: 'Find Game',
+    title: local ? `Find ${local} Game` : 'Find Game',
     finder: true,
+    onBack: () => { F.leaving?.(); },
     layout: () => (narrow() ? 'find find1' : 'find'),
     scale: () => (narrow() ? 2 : Math.max(2, Math.min(4, Math.floor(Math.min(innerWidth / 470, innerHeight / 300))))),
     panels: () => {
@@ -333,15 +340,17 @@ export function findGameScreen(F) {
         {
           id: 'controls', row: true, items: [
             { type: 'text', label: 'Search', max: 24, live: true, placeholder: 'Name, game, map', get: () => st.search, set: (v) => { st.search = v; app.menu.render(); } },
-            { type: 'text', label: 'Code', max: 6, get: () => st.code, set: (v) => { st.code = F.cleanCode(v); }, submit: (v) => { st.code = F.cleanCode(v); F.join(st.code, ''); } },
-            { type: 'action', label: 'Join', run: () => F.join(st.code, '') },
+            ...(local ? [] : [
+              { type: 'text', label: 'Code', max: 6, get: () => st.code, set: (v) => { st.code = F.cleanCode(v); }, submit: (v) => { st.code = F.cleanCode(v); F.join(st.code, ''); } },
+              { type: 'action', label: 'Join', run: () => F.join(st.code, '') },
+            ]),
             { type: 'action', label: 'Refresh', run: refresh },
           ],
         },
         {
           id: 'rooms', items: [
-            ...(st.rooms === null ? [{ type: 'para', text: st.error || 'Looking for rooms...', color: st.error ? 'red' : 'gray', center: true }] : []),
-            ...(st.rooms && !st.rooms.length ? [{ type: 'para', text: 'No public rooms right now. Host one!', color: 'gray', center: true }] : []),
+            ...(st.rooms === null ? [{ type: 'para', text: st.error || (local ? `Looking for ${local} games...` : 'Looking for rooms...'), color: st.error ? 'red' : 'gray', center: true }] : []),
+            ...(st.rooms && !st.rooms.length ? [{ type: 'para', text: local ? `No ${local} games found yet. Host one!` : 'No public rooms right now. Host one!', color: 'gray', center: true }] : []),
             ...(st.rooms?.length && !list.length ? [{ type: 'para', text: 'No rooms match.', color: 'gray', center: true }] : []),
             ...list.map((r) => row(r)),
             ...(F.status() ? [{ type: 'para', text: F.status(), color: 'red', center: true }] : []),
@@ -357,7 +366,7 @@ export function findGameScreen(F) {
     const isFull = players >= max;
     return {
       type: 'custom', cls: 'room-row', room: r.code, full: isFull,
-      run: () => (isFull ? app.menu.push(full()) : r.access === 'password' ? app.menu.push(F.passwordScreen(r.code)) : F.join(r.code, '')),
+      run: () => (isFull ? app.menu.push(full()) : r.access === 'password' ? app.menu.push(F.passwordScreen(r.code, r)) : F.join(r.code, '', r)),
       render: ({ t, S, sel }) => {
         const txt = (s, color) => clone(t.smallText(String(s), { color }), S);
         const el = document.createElement('div');

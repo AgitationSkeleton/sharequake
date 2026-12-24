@@ -11,7 +11,7 @@
 // a cheat was used (the engine says so), and players who kept the default name.
 
 import { settings } from './settings.js';
-import { serverUrl } from '../online/session.js';
+import { onlineUrl } from '../online/session.js';
 
 const pct = (n, total) => (total > 0 ? Math.min(100, Math.round((100 * n) / total)) : 100);
 
@@ -19,7 +19,7 @@ export function initRecords(app) {
   let run = null;
   const log = { posted: [], replies: [], tokens: 0, errors: [] };
   const api = async (path, body) => {
-    const r = await fetch(serverUrl() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch(onlineUrl() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return { ok: r.ok, status: r.status, json: await r.json().catch(() => ({})) };
   };
   const named = () => settings.playerName && settings.playerName !== 'Player';

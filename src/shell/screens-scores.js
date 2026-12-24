@@ -7,7 +7,7 @@
 // All Time, one game or all, and a search on names and maps.
 
 import { clone } from './theme.js';
-import { serverUrl } from '../online/session.js';
+import { onlineUrl } from '../online/session.js';
 
 const TABLES = [['level', 'Levels'], ['dm', 'Deathmatch']];
 const PERIODS = [['week', 'Weekly'], ['all', 'All Time']];
@@ -32,7 +32,7 @@ export function scoresScreen(app) {
     app.menu.render();
     try {
       const q = new URLSearchParams({ table: st.table, period: st.period, ...(st.game && st.table === 'level' ? { game: st.game } : {}) });
-      const r = await fetch(`${serverUrl()}/scores?${q}`);
+      const r = await fetch(`${onlineUrl()}/scores?${q}`);
       if (!r.ok) throw new Error(String(r.status));
       const j = await r.json();
       if (seq === st.seq) st.rows = j.rows || [];

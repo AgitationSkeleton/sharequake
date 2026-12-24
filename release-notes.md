@@ -1,4 +1,7 @@
+### New
+- LAN and Bluetooth games, in the apps: Multiplayer > LAN or Bluetooth, then Host a game or Find game. The same lobby as online, found on your network or nearby instead of by code. The host's app runs the room, so it closes when the host leaves.
+- Bluetooth on Windows and Mac: pair the devices first, or keep Bluetooth settings open on the host while others look.
+- On the website, LAN and Bluetooth say they need the app, with a link to it.
+
 ### Fixes
-- Bots aim at their opponent instead of over its head, with guns and with the axe, and only swing the axe when it can reach.
-- Bots' aim no longer shakes when you spectate them.
-- Bots no longer wait under a raised lift, beside a raised platform, at key doors they have no key for, or at gates opened from somewhere else (Gloom Keep, the bars by the Quad on LibreQuake DM maps).
+- High scores are always sent to the online server.
